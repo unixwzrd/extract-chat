@@ -1,0 +1,343 @@
+msgid ""
+msgstr "Project-Id-Version: extract-chat\nLanguage: es\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgid "usage:"
+msgstr "uso:"
+
+msgid "error:"
+msgstr "error:"
+
+msgid "positional arguments"
+msgstr "argumentos posicionales"
+
+msgid "options"
+msgstr "opciones"
+
+msgid "show this help message and exit"
+msgstr "muestra esta ayuda y sale"
+
+#, python-brace-format
+msgid "Extract a conversation from JSON or a LogGPT archive (.lgpt or .zip) in chronological order (v{version})."
+msgstr "Extrae cronológicamente una conversación de JSON o de un archivo LogGPT (.lgpt o .zip), v{version}."
+
+msgid "Chunk strategy and overlap mode are independent. Choose at most one overlap option and provide its numeric value.\nIf no overlap option is supplied, chunking repeats one complete prior turn. Use --chunk-overlap-turns 0 for no overlap."
+msgstr "La división y el solapamiento son independientes. Indica como máximo una opción de solapamiento y su valor numérico.\nPor omisión se repite el turno anterior completo. Usa --chunk-overlap-turns 0 para desactivar el solapamiento."
+
+msgid "ChatGPT/Work, Claude, LogGPT Dots or Hermes Desktop JSON/LGPT/ZIP files or glob patterns (quote patterns for internal expansion)."
+msgstr "Archivos JSON/LGPT/ZIP de ChatGPT/Work, Claude, LogGPT Dots o Hermes Desktop o patrones glob (pon los patrones entre comillas)."
+
+msgid "Emit structured job events to stdout and use managed per-input result folders."
+msgstr "Emite eventos estructurados a stdout y usa carpetas gestionadas por entrada."
+
+msgid "Use safe per-input result folders even for a single file (number collisions unless --force)."
+msgstr "Usa carpetas seguras incluso con una sola entrada (numera las colisiones salvo con --force)."
+
+msgid "Display time zone: local (default), UTC, IANA name such as America/Chicago, or UTC+05:30. Source epochs/UTC filenames are unchanged."
+msgstr "Zona horaria de visualización: local (por omisión), UTC, nombre IANA o un desfase como UTC+05:30. Los tiempos originales y los nombres UTC no cambian."
+
+msgid "Include a collapsed linked conversation-turn index."
+msgstr "Incluye un índice plegable con enlaces a los turnos."
+
+msgid "Tool payload display: readable view plus captured payload (default), indented JSON, captured payload only, or none to hide activity in HTML and Markdown."
+msgstr "Vista de datos de herramientas: legible y capturados (por omisión), JSON con sangría, solo datos capturados o none para ocultar la actividad en HTML y Markdown."
+
+msgid "Reference entries: APA-style with exported bibliographic fields (default), or compact linked titles. Inline citation numbers are unchanged."
+msgstr "Referencias: estilo APA con los datos disponibles (por omisión) o títulos enlazados compactos. Los números de cita no cambian."
+
+msgid "Output path. For batch mode this is the run root directory."
+msgstr "Ruta de salida. En modo por lotes es el directorio raíz de la ejecución."
+
+msgid "Output format (default: markdown)"
+msgstr "Formato de salida (por omisión: markdown)"
+
+msgid "Path to a custom CSS file for HTML output."
+msgstr "Ruta de un CSS personalizado para HTML."
+
+msgid "Enable verbose debug output."
+msgstr "Activa el diagnóstico detallado."
+
+msgid "Show program version and exit."
+msgstr "Muestra la versión y sale."
+
+msgid "Optional path to write logs to a file."
+msgstr "Ruta opcional para escribir el registro."
+
+msgid "Force overwrite existing files."
+msgstr "Fuerza la sustitución de archivos existentes."
+
+msgid "Destination directory. Archive input defaults to a sibling directory matching its conversation stem; generated names include UTC start and update dates."
+msgstr "Carpeta de destino. Para un archivo comprimido, por omisión se usa una carpeta vecina con el nombre base de la conversación; los nombres incluyen fechas UTC."
+
+msgid "Artifact directory (default: OUTPUT_DIR/<conversation-stem>)."
+msgstr "Directorio de archivos adjuntos (por omisión: OUTPUT_DIR/<conversation-stem>)."
+
+msgid "Convert embedded HTML tables to TSV artifacts."
+msgstr "Convierte tablas HTML incrustadas en TSV."
+
+msgid "Write conversation-only Markdown continuity chunks by default."
+msgstr "Por omisión, escribe fragmentos de continuidad en Markdown con solo la conversación."
+
+msgid "Use clean conversation turns (default) or legacy full-detail transcript turns."
+msgstr "Usa mensajes sin detalles extra (por omisión) o la transcripción completa anterior."
+
+msgid "Add a detail to conversation chunks; repeat this option to add more than one."
+msgstr "Añade un detalle a los fragmentos. Repite la opción para añadir varios."
+
+msgid "Select chunk boundaries independently of overlap (requires --chunk; default: hybrid)."
+msgstr "Selecciona la división independientemente del solapamiento (requiere --chunk; por omisión: hybrid)."
+
+msgid "Maximum final chunk size including headers and overlap (requires --chunk; default: 524288)."
+msgstr "Tamaño máximo final, con encabezados y solapamiento (requiere --chunk; por omisión: 524288)."
+
+msgid "Optional line limit per final chunk (requires --chunk)."
+msgstr "Límite opcional de líneas por fragmento (requiere --chunk)."
+
+msgid "Optional token limit per final chunk (requires --chunk)."
+msgstr "Límite opcional de tokens por fragmento (requiere --chunk)."
+
+msgid "Tokenizer encoding for --chunk-max-tokens (default: o200k_base)."
+msgstr "Codificación para --chunk-max-tokens (por omisión: o200k_base)."
+
+msgid "Conversation chunks per upload batch in generated context-move instructions (requires --chunk; default: 10)."
+msgstr "Fragmentos por lote de subida en las instrucciones de traslado de contexto (requiere --chunk; por omisión: 10)."
+
+msgid "Repeat N complete prior turns. N is required when this option is used; use 0 for no overlap."
+msgstr "Repite N turnos anteriores completos. N es obligatorio; usa 0 para no solapar."
+
+msgid "Repeat up to N prior lines. N is required when this option is used."
+msgstr "Repite hasta N líneas anteriores. N es obligatorio."
+
+msgid "Repeat up to BYTES of prior content. BYTES is required when this option is used."
+msgstr "Repite hasta BYTES de contenido anterior. BYTES es obligatorio."
+
+msgid "Show a schema drift summary only, or every warning entry (default: summary)."
+msgstr "Muestra solo un resumen de cambios de esquema o todos los avisos (por omisión: summary)."
+
+msgid "Write a media inventory JSON file under a conversation-named subdirectory next to the output."
+msgstr "Escribe un inventario JSON de medios en un subdirectorio con el nombre de la conversación."
+
+msgid "Use `gh` to file schema-drift issues automatically when warnings occur, with duplicate detection."
+msgstr "Usa `gh` para informar automáticamente de cambios de esquema con detección de duplicados."
+
+#, python-brace-format
+msgid "GitHub repository for automatic schema issue filing (default: {repo})."
+msgstr "Repositorio de GitHub para avisos automáticos de esquema (por omisión: {repo})."
+
+msgid "Assistant turn ID to export when using --format jekyll."
+msgstr "ID del turno del asistente para --format jekyll."
+
+msgid "Base slug used for generated filenames when using --format jekyll."
+msgstr "Nombre base de los archivos generados con --format jekyll."
+
+msgid "Layout value to include in generated front matter for Jekyll output (default: page)"
+msgstr "Valor layout de los metadatos Jekyll generados (por omisión: page)"
+
+msgid "Title to use for the references page when exporting to Jekyll."
+msgstr "Título de la página de referencias al exportar a Jekyll."
+
+msgid "Directory of JSON files to batch-process into markdown/html validation outputs."
+msgstr "Carpeta con JSON para generar salidas de validación Markdown/HTML por lotes."
+
+msgid "Formats to generate in batch mode (default: both)."
+msgstr "Formatos del modo por lotes (por omisión: both)."
+
+msgid "Chunk options require --chunk."
+msgstr "Las opciones de fragmentación requieren --chunk."
+
+msgid "--chunk-include cannot be used with --chunk-content transcript."
+msgstr "--chunk-include no se puede usar con --chunk-content transcript."
+
+msgid "Continuity chunks require Markdown or both output formats."
+msgstr "Los fragmentos requieren salida Markdown o ambos formatos."
+
+msgid "input_file is required unless --batch-dir is provided"
+msgstr "Se requiere input_file salvo que se indique --batch-dir."
+
+#, python-brace-format
+msgid "Input or pattern has no matches: {path}"
+msgstr "No hay coincidencias para la entrada o el patrón: {path}"
+
+#, python-brace-format
+msgid "Unsupported input (expected JSON, LGPT or ZIP): {path}"
+msgstr "Entrada no admitida (se esperaba JSON, LGPT o ZIP): {path}"
+
+#, python-brace-format
+msgid "Permission denied: {path}"
+msgstr "Permiso denegado: {path}"
+
+#, python-brace-format
+msgid "File not found: {path}"
+msgstr "Archivo no encontrado: {path}"
+
+#, python-brace-format
+msgid "Invalid JSON at line {line}, column {column}."
+msgstr "JSON inválido en la línea {line}, columna {column}."
+
+msgid "The archive is not a readable ZIP or LGPT file."
+msgstr "El archivo no es un ZIP o LGPT legible."
+
+#, python-brace-format
+msgid "Unsafe ZIP member: {path}"
+msgstr "Entrada ZIP no segura: {path}"
+
+#, python-brace-format
+msgid "ZIP symlinks are not supported: {path}"
+msgstr "No se admiten enlaces simbólicos en ZIP: {path}"
+
+#, python-brace-format
+msgid "Duplicate ZIP destination: {path}"
+msgstr "Destino ZIP duplicado: {path}"
+
+#, python-brace-format
+msgid "Case-colliding ZIP directory: {path}"
+msgstr "Carpetas ZIP que solo difieren en mayúsculas o minúsculas: {path}"
+
+#, python-brace-format
+msgid "Expected one conversation JSON in {path}; found {count}"
+msgstr "Se esperaba un JSON de conversación en {path}; se encontraron {count}."
+
+msgid "Unsupported or ambiguous conversation JSON; expected ChatGPT/Work, Claude, LogGPT Dots, or Hermes Desktop."
+msgstr "JSON de conversación no admitido o ambiguo; se esperaba ChatGPT/Work, Claude, LogGPT Dots o Hermes Desktop."
+
+#, python-brace-format
+msgid "Refusing to replace an unmanaged output: {path}"
+msgstr "No se reemplazará una salida no gestionada: {path}"
+
+#, python-brace-format
+msgid "Refusing to replace a folder without an Extract Chat result marker: {path}"
+msgstr "No se reemplazará una carpeta sin marca de resultado de Extract Chat: {path}"
+
+#, python-brace-format
+msgid "Refusing to replace a result with an unrecognized result marker: {path}"
+msgstr "No se reemplazará un resultado con una marca desconocida: {path}"
+
+#, python-brace-format
+msgid "Refusing to replace a result with unrecognized or additional files: {path}\n{details}"
+msgstr "No se reemplazará un resultado con archivos desconocidos o adicionales: {path}\n{details}"
+
+msgid "Conversion failed"
+msgstr "No se pudo convertir"
+
+#, python-brace-format
+msgid "Could not convert {path} ({format}): {error}"
+msgstr "No se pudo convertir {path} ({format}): {error}"
+
+msgid "completed"
+msgstr "completado"
+
+msgid "failed"
+msgstr "fallido"
+
+msgid "cancelled"
+msgstr "cancelado"
+
+#, python-brace-format
+msgid "Unrecognized arguments: {value}"
+msgstr "Argumentos no reconocidos: {value}"
+
+#, python-brace-format
+msgid "Required arguments: {value}"
+msgstr "Argumentos obligatorios: {value}"
+
+#, python-brace-format
+msgid "Schema drift was detected. Export continued with fallback handling where possible. Warning codes: {codes}. Please open a GitHub issue and attach the generated schema exception report plus a redacted sample JSON when possible. Issue link: {url}"
+msgstr "Se detectaron cambios de esquema y se continuó cuando fue posible. Códigos: {codes}. Notifica el problema y añade el informe y un JSON anonimizado si puedes: {url}"
+
+msgid "--batch-dir cannot be combined with positional input files"
+msgstr "--batch-dir no se puede combinar con archivos posicionales."
+
+msgid "Managed multi-file jobs use --output-dir, not --output or --artifact-dir"
+msgstr "Para trabajos gestionados usa --output-dir, no --output ni --artifact-dir."
+
+msgid "Automatic GitHub filing and --log-file remain single-file/validation workflows"
+msgstr "Los avisos automáticos de GitHub y --log-file solo se usan para archivos individuales o validación."
+
+msgid "A single turn exceeds the selected limits with --chunk-strategy turn"
+msgstr "Un turno supera los límites con --chunk-strategy turn."
+
+msgid "The selected line/token limits cannot fit any content"
+msgstr "Los límites de líneas o tokens no admiten contenido."
+
+msgid "Overlap values cannot be negative"
+msgstr "Los valores de solapamiento no pueden ser negativos."
+
+msgid "Choose only one overlap mode: turns, lines, or bytes"
+msgstr "Elige un solo tipo de solapamiento: turnos, líneas o bytes."
+
+msgid "upload_batch_size must be positive"
+msgstr "upload_batch_size debe ser positivo."
+
+msgid "No visible conversation turns; the transcript was saved without continuity chunks."
+msgstr "No hay mensajes visibles; se guardó la transcripción sin fragmentos."
+
+msgid "turn"
+msgstr "turno"
+
+msgid "turns"
+msgstr "turnos"
+
+msgid "Jump to content"
+msgstr "Ir al contenido"
+
+msgid "Illustration"
+msgstr "Ilustración"
+
+msgid "Chart"
+msgstr "Gráfico"
+
+msgid "Interactive chart"
+msgstr "Gráfico interactivo"
+
+msgid "Quadratic explorer"
+msgstr "Explorador de ecuaciones cuadráticas"
+
+msgid "Table"
+msgstr "Tabla"
+
+msgid "Writing"
+msgstr "Texto"
+
+msgid "Code"
+msgstr "Código"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Images"
+msgstr "Imágenes"
+
+msgid "View table"
+msgstr "Ver tabla"
+
+msgid "Open PDF in new tab"
+msgstr "Abrir PDF en otra pestaña"
+
+msgid "Zoom out"
+msgstr "Alejar"
+
+msgid "Fit"
+msgstr "Ajustar"
+
+msgid "Zoom in"
+msgstr "Acercar"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "File details"
+msgstr "Detalles del archivo"
+
+msgid "Uploaded files"
+msgstr "Archivos subidos"
+
+msgid "Artifacts"
+msgstr "Artefactos"
+
+msgid "Showing the first {shown} of {total} rows. Download the file for all rows."
+msgstr "Se muestran las primeras {shown} de {total} filas. Descarga el archivo para verlas todas."

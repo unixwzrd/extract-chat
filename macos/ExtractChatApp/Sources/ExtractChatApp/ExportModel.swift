@@ -29,6 +29,8 @@ struct InputRow: Identifiable {
     var active = false
     var output: URL?
     var error: String?
+    var rawError: String?
+    var notice: String?
 }
 
 struct StylesheetPreview: Identifiable {
@@ -43,7 +45,7 @@ struct StylesheetPreview: Identifiable {
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         let content = try String(contentsOf: source, encoding: .utf8)
-        return StylesheetPreview(title: custom == nil ? "Default HTML stylesheet" : "Custom HTML stylesheet", source: source, content: content, suggestedFilename: custom?.lastPathComponent ?? "extract-chat-default.css")
+        return StylesheetPreview(title: AppLanguage.text(custom == nil ? "Default HTML stylesheet" : "Custom HTML stylesheet"), source: source, content: content, suggestedFilename: custom?.lastPathComponent ?? "extract-chat-default.css")
     }
 
     func save(to url: URL) throws {
@@ -55,6 +57,8 @@ struct StylesheetPreview: Identifiable {
 
 @MainActor
 final class ExportModel: ObservableObject {
+    private static let readyStatus = AppLanguage.text("Add JSON, LGPT or ZIP files, choose your options, then select Extract.")
+
     @Published var files: [InputRow] = [] {
         didSet {
             if !isRunning && oldValue.map(\.id) != files.map(\.id) { batchFinished = false }
@@ -67,7 +71,7 @@ final class ExportModel: ObservableObject {
     @Published var css: URL?
     @Published var stylesheetPreview: StylesheetPreview?
     @Published var cliInstallationMessage: String?
-    @Published var status = "Add JSON, LGPT or ZIP files, choose your options, then select OK to extract."
+    @Published var status = ExportModel.readyStatus
     @Published var isRunning = false
     @Published var isCancelling = false
     @Published var diagnostics = ""
@@ -78,6 +82,10 @@ final class ExportModel: ObservableObject {
     @Published var timeZoneIdentifier = TimeZone.current.identifier
     @Published var turnIndex = false
     @Published var toolJSON = "readable"
+    @Published var referenceStyle = "apa"
+    @Published var chunkContent = "conversation"
+    @Published var chunkIncludes: Set<String> = []
+    static let chunkDetailOptions = ["citations", "image-prompts", "tools", "reasoning", "metadata"]
     @Published private var batchFinished = false
     var closeAfterSuccessfulExport: (() -> Void)?
     var conversionDidFinish: (() -> Void)?
@@ -89,6 +97,7 @@ final class ExportModel: ObservableObject {
     private let permissions: ConversionPermissions
     private var inputIndices: [String: Int] = [:]
     private var cancellationAcknowledged = false
+    private var preserveSavedDestination = false
 
     init(defaults: UserDefaults = .standard, runner: ConversionRunner? = nil) {
         self.defaults = defaults
@@ -102,12 +111,12 @@ final class ExportModel: ObservableObject {
         defer { permissions.release() }
         do {
             let folders = try permissions.authorizeFolders()
-            status = "Remembered access to \(folders.count) working folder(s) for GUI and CLI runs. Your output destination is unchanged."
+            status = AppLanguage.format("Working folders authorized: %lld. Your output destination is unchanged.", folders.count)
         } catch {
             if (error as NSError).code == NSUserCancelledError { return }
             let alert = NSAlert()
             alert.icon = NSApp.applicationIconImage
-            alert.messageText = "Could not remember folder access"
+            alert.messageText = AppLanguage.text("Could not remember folder access")
             alert.informativeText = error.localizedDescription
             alert.runModal()
         }
@@ -118,7 +127,7 @@ final class ExportModel: ObservableObject {
     }
 
     func openFileAccessSettings() {
-        status = ConversionPermissions.privacyAdvice
+        status = AppLanguage.text(ConversionPermissions.privacyAdvice)
         // Use the public application-opening API, not an undocumented pane URL.
         if let settings = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
             NSWorkspace.shared.open(settings)
@@ -134,10 +143,15 @@ final class ExportModel: ObservableObject {
         if let data = defaults.data(forKey: "export-settings-v1"), let saved = try? JSONDecoder().decode(ExportSettings.self, from: data) { settings = saved }
         closeOnSuccess = defaults.bool(forKey: "close-on-success")
         adjustTimeZone = defaults.bool(forKey: "adjust-time-zone")
-        timeZoneIdentifier = defaults.string(forKey: "display-time-zone") ?? TimeZone.current.identifier
+        if let saved = defaults.string(forKey: "display-time-zone"), Self.validTimeZone(saved) {
+            timeZoneIdentifier = saved
+        }
         turnIndex = defaults.bool(forKey: "turn-index")
         let savedToolJSON = defaults.string(forKey: "tool-json") ?? "readable"
-        toolJSON = ["readable", "pretty", "raw"].contains(savedToolJSON) ? savedToolJSON : "readable"
+        toolJSON = Self.toolPayloadModes.contains(savedToolJSON) ? savedToolJSON : "readable"
+        referenceStyle = defaults.string(forKey: "reference-style") == "compact" ? "compact" : "apa"
+        chunkContent = defaults.string(forKey: "chunk-content") == "transcript" ? "transcript" : "conversation"
+        chunkIncludes = Set(defaults.stringArray(forKey: "chunk-includes") ?? []).intersection(Self.chunkDetailOptions)
         destination = restoreBookmark("destination-bookmark")
         destinationNeedsSelection = defaults.data(forKey: "destination-bookmark") != nil && destination == nil
         css = restoreBookmark("css-bookmark")
@@ -148,14 +162,15 @@ final class ExportModel: ObservableObject {
         var stale = false
         do {
             let url = try URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
-            if stale { status = "A saved permission expired. Please choose the folder or CSS file again."; return nil }
+            if stale { status = AppLanguage.text("A saved permission expired. Please choose the folder or CSS file again."); return nil }
             return url
-        } catch { status = "A saved location is unavailable. Please choose it again."; return nil }
+        } catch { status = AppLanguage.text("A saved location is unavailable. Please choose it again."); return nil }
     }
 
     private func persist() throws {
         let data = try JSONEncoder().encode(settings)
         for (key, url) in [("destination-bookmark", destination), ("css-bookmark", css)] {
+            if key == "destination-bookmark" && preserveSavedDestination { continue }
             if let url { defaults.set(try url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil), forKey: key) }
             else { defaults.removeObject(forKey: key) }
         }
@@ -165,6 +180,9 @@ final class ExportModel: ObservableObject {
         defaults.set(timeZoneIdentifier, forKey: "display-time-zone")
         defaults.set(turnIndex, forKey: "turn-index")
         defaults.set(toolJSON, forKey: "tool-json")
+        defaults.set(referenceStyle, forKey: "reference-style")
+        defaults.set(chunkContent, forKey: "chunk-content")
+        defaults.set(Self.chunkDetailOptions.filter(chunkIncludes.contains), forKey: "chunk-includes")
     }
 
     func chooseFiles() {
@@ -172,15 +190,28 @@ final class ExportModel: ObservableObject {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json, .zip, UTType("ai.unixwzrd.loggpt.archive") ?? UTType(importedAs: "ai.unixwzrd.loggpt.archive", conformingTo: .zip)]
         panel.allowsMultipleSelection = true
-        panel.message = "Choose conversation JSON or LogGPT archives (.lgpt or .zip)."
+        panel.message = AppLanguage.text("Choose conversation JSON or LogGPT archives (.lgpt or .zip).")
         if panel.runModal() == .OK { addFiles(panel.urls) }
     }
 
-    func addFiles(_ urls: [URL]) {
+    func addFiles(_ urls: [URL], fromFinder: Bool = false) {
         guard !isRunning else { return }
+        var hasSupportedInput = false
         for url in urls {
-            guard ["json", "lgpt", "zip"].contains(url.pathExtension.lowercased()) else { status = "Unsupported input: \(url.lastPathComponent). Choose JSON, LGPT or ZIP files."; continue }
+            guard ["json", "lgpt", "zip"].contains(url.pathExtension.lowercased()) else {
+                status = AppLanguage.format("Unsupported input: %@. Choose JSON, LGPT or ZIP files.", url.lastPathComponent)
+                continue
+            }
+            hasSupportedInput = true
             if !files.contains(where: { $0.url.resolvingSymlinksInPath() == url.resolvingSymlinksInPath() }) { files.append(InputRow(url: url)) }
+        }
+        if fromFinder && hasSupportedInput {
+            // Opening a document should put its results beside it, without
+            // forgetting the user's saved destination for ordinary launches.
+            destination = nil
+            destinationNeedsSelection = false
+            preserveSavedDestination = true
+            status = Self.readyStatus
         }
         showConfiguration?()
     }
@@ -191,14 +222,19 @@ final class ExportModel: ObservableObject {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.directoryURL = destination
-        if panel.runModal() == .OK { destination = panel.url; destinationNeedsSelection = false }
+        panel.directoryURL = destination ?? files.first?.url.deletingLastPathComponent()
+        if panel.runModal() == .OK {
+            destination = panel.url
+            destinationNeedsSelection = false
+            preserveSavedDestination = false
+        }
     }
 
     func clearDestination() {
         guard !isRunning else { return }
         destination = nil
         destinationNeedsSelection = false
+        preserveSavedDestination = false
     }
 
     func chooseCSS() {
@@ -211,14 +247,14 @@ final class ExportModel: ObservableObject {
     func viewCSS() {
         do {
             if settings.useCSS && css == nil {
-                throw NSError(domain: "ExtractChat", code: 2, userInfo: [NSLocalizedDescriptionKey: "Choose a CSS file or disable custom styling to view the default stylesheet."])
+                throw NSError(domain: "ExtractChat", code: 2, userInfo: [NSLocalizedDescriptionKey: AppLanguage.text("Choose a CSS file or disable custom styling to view the default stylesheet.")])
             }
             let bundled = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ExtractChatEngine.app/Contents/Resources/default.css")
             stylesheetPreview = try StylesheetPreview.load(custom: settings.useCSS ? css : nil, bundled: bundled)
         } catch {
             let alert = NSAlert()
             alert.icon = NSApp.applicationIconImage
-            alert.messageText = "Could not open the stylesheet"
+            alert.messageText = AppLanguage.text("Could not open the stylesheet")
             alert.informativeText = error.localizedDescription
             alert.runModal()
         }
@@ -229,8 +265,8 @@ final class ExportModel: ObservableObject {
         guard let executable = Bundle.main.executableURL else { return }
         do {
             let destination = NSSavePanel()
-            destination.title = "Install extract-chat Command"
-            destination.message = "Save the launcher in a directory on your PATH. It uses this app and updates with it; keep the app at its current location. Existing commands and shell profiles will not be changed."
+            destination.title = AppLanguage.text("Install extract-chat Command")
+            destination.message = AppLanguage.text("Save the launcher in a directory on your PATH. It uses this app and updates with it; keep the app at its current location. Existing commands and shell profiles will not be changed.")
             destination.nameFieldStringValue = "extract-chat"
             destination.canCreateDirectories = true
             destination.directoryURL = URL(fileURLWithPath: "/usr/local/bin", isDirectory: true)
@@ -238,12 +274,12 @@ final class ExportModel: ObservableObject {
             let targetScoped = target.startAccessingSecurityScopedResource()
             defer { if targetScoped { target.stopAccessingSecurityScopedResource() } }
             try CLIInstaller.install(executable: executable, to: target)
-            cliInstallationMessage = "Installed \(target.path). Keep this app at its current location. Downloads/Documents use macOS file privacy permissions; --grant-access is a fallback for other folders. CLI destinations and options do not use GUI settings."
+            cliInstallationMessage = AppLanguage.format("Installed %@. Keep this app at its current location. CLI options are independent of GUI settings.", target.path)
         } catch {
-            cliInstallationMessage = "CLI installation failed: \(error.localizedDescription)"
+            cliInstallationMessage = AppLanguage.format("CLI installation failed: %@", error.localizedDescription)
             let alert = NSAlert()
             alert.icon = NSApp.applicationIconImage
-            alert.messageText = "Could not install the CLI launcher"
+            alert.messageText = AppLanguage.text("Could not install the CLI launcher")
             alert.informativeText = error.localizedDescription
             alert.runModal()
             return
@@ -251,18 +287,18 @@ final class ExportModel: ObservableObject {
     }
 
     var validation: String? {
-        if files.isEmpty { return "Choose at least one conversation file." }
-        if !["readable", "pretty", "raw"].contains(toolJSON) { return "Choose a valid Tool JSON display mode." }
-        if adjustTimeZone && !Self.validTimeZone(timeZoneIdentifier) { return "Choose an IANA time zone such as America/Chicago, UTC, or an offset such as UTC+05:30." }
-        if destinationNeedsSelection { return "The saved destination is unavailable. Use Choose Folder to select it again, or Clear to explicitly save beside each input." }
-        if settings.useCSS && settings.format != "markdown" && css == nil { return "Choose a CSS file or disable custom styling." }
+        if files.isEmpty { return AppLanguage.text("Choose at least one conversation file.") }
+        if !Self.toolPayloadModes.contains(toolJSON) { return AppLanguage.text("Choose a valid Tool JSON display mode.") }
+        if adjustTimeZone && !Self.validTimeZone(timeZoneIdentifier) { return AppLanguage.text("Choose an IANA time zone such as America/Chicago, UTC, or an offset such as UTC+05:30.") }
+        if destinationNeedsSelection { return AppLanguage.text("The saved destination is unavailable. Use Choose Folder to select it again, or Clear to explicitly save beside each input.") }
+        if settings.useCSS && settings.format != "markdown" && css == nil { return AppLanguage.text("Choose a CSS file or disable custom styling.") }
         if effectiveChunks {
-            guard let bytes = Int(settings.maxBytes), (1...524288).contains(bytes) else { return "Maximum chunk bytes must be between 1 and 524288." }
+            guard let bytes = Int(settings.maxBytes), (1...524288).contains(bytes) else { return AppLanguage.text("Maximum chunk bytes must be between 1 and 524288.") }
             for (label, value) in [("Line limit", settings.maxLines), ("Token limit", settings.maxTokens)] {
-                if !value.isEmpty && (Int(value) ?? 0) <= 0 { return "\(label) must be a positive integer or blank." }
+                if !value.isEmpty && (Int(value) ?? 0) <= 0 { return AppLanguage.format("%@ must be a positive integer or blank.", AppLanguage.text(label)) }
             }
-            if settings.overlap != "none" && (Int(settings.overlapValue) ?? -1) < 0 { return "Overlap must be a nonnegative integer." }
-            if (Int(settings.uploadBatch) ?? 0) < 1 { return "Upload batch size must be positive." }
+            if settings.overlap != "none" && (Int(settings.overlapValue) ?? -1) < 0 { return AppLanguage.text("Overlap must be a nonnegative integer.") }
+            if (Int(settings.uploadBatch) ?? 0) < 1 { return AppLanguage.text("Upload batch size must be positive.") }
         }
         return nil
     }
@@ -288,6 +324,7 @@ final class ExportModel: ObservableObject {
         if adjustTimeZone { args += ["--timezone", timeZoneIdentifier] }
         if turnIndex { args.append("--turn-index") }
         args += ["--tool-json", toolJSON]
+        if referenceStyle != "apa" { args += ["--reference-style", referenceStyle] }
         if settings.emitTSV { args.append("--emit-tsv") }
         if settings.mediaIndex { args.append("--media-index") }
         if settings.overwrite { args.append("--force") }
@@ -296,6 +333,13 @@ final class ExportModel: ObservableObject {
         if settings.useCSS && settings.format != "markdown", let css { args += ["--css-file", css.path] }
         if effectiveChunks {
             args += ["--chunk", "--chunk-strategy", settings.strategy, "--chunk-max-bytes", settings.maxBytes, "--chunk-upload-batch-size", settings.uploadBatch]
+            if chunkContent == "transcript" {
+                args += ["--chunk-content", "transcript"]
+            } else {
+                for option in Self.chunkDetailOptions where chunkIncludes.contains(option) {
+                    args += ["--chunk-include", option]
+                }
+            }
             if !settings.maxLines.isEmpty { args += ["--chunk-max-lines", settings.maxLines] }
             if !settings.maxTokens.isEmpty { args += ["--chunk-max-tokens", settings.maxTokens, "--chunk-token-encoding", settings.encoding] }
             args += ["--chunk-overlap-\(settings.overlap == "none" ? "turns" : settings.overlap)", settings.overlap == "none" ? "0" : settings.overlapValue]
@@ -309,7 +353,7 @@ final class ExportModel: ObservableObject {
         return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
     var commands: String {
-        guard validation == nil else { return "Select files and valid options to preview the equivalent commands." }
+        guard validation == nil else { return AppLanguage.text("Select files and valid options to preview the equivalent commands.") }
         let first = files[0].url
         var args = arguments(source: first, output: destination ?? first.deletingLastPathComponent())
         args.removeLast(2) // Replace the single-file operand with the complete queue.
@@ -326,15 +370,27 @@ final class ExportModel: ObservableObject {
         timeZoneIdentifier = TimeZone.current.identifier
         turnIndex = false
         toolJSON = "readable"
-        destination = nil
-        destinationNeedsSelection = false
+        referenceStyle = "apa"
+        chunkContent = "conversation"
+        chunkIncludes = []
+        clearDestination()
         css = nil
-        status = "Default settings restored. Select OK to save them, or Cancel to keep your previously saved settings."
+        status = AppLanguage.text("Default settings restored. Select Extract to save them, or exit to keep your previously saved settings.")
     }
     @discardableResult func saveSettings() -> Bool {
         do { try persist(); return true }
-        catch { showFailure("Could not save location permissions: \(error.localizedDescription)"); return false }
+        catch { showFailure(AppLanguage.format("Could not save location permissions: %@", error.localizedDescription)); return false }
     }
+
+    private static let toolPayloadModes = ["readable", "pretty", "raw", "none"]
+
+    static let timeZoneChoices: [String] = {
+        let named = TimeZone.knownTimeZoneIdentifiers.filter { $0 != "UTC" && $0 != "GMT" }.sorted()
+        let fixed = stride(from: -12 * 60, through: 14 * 60, by: 15).filter { $0 != 0 }.map { minutes in
+            "UTC" + (minutes < 0 ? "-" : "+") + String(format: "%02d:%02d", abs(minutes) / 60, abs(minutes) % 60)
+        }
+        return ["UTC", "GMT"] + named + fixed
+    }()
 
     static func validTimeZone(_ identifier: String) -> Bool {
         if identifier == "UTC" || identifier == "GMT" || TimeZone.knownTimeZoneIdentifiers.contains(identifier) { return true }
@@ -347,8 +403,8 @@ final class ExportModel: ObservableObject {
     var finishedCount: Int { files.filter { ["Completed", "Failed", "Cancelled"].contains($0.status) }.count }
     var resultURLs: [URL] { files.compactMap(\.output) }
     var failureDetails: String {
-        var sections = files.compactMap { row in row.error.map { "\(row.url.path):\n\($0)" } }
-        if !diagnostics.isEmpty { sections.append("Engine diagnostics:\n" + diagnostics) }
+        var sections = files.compactMap { row in (row.rawError ?? row.error ?? row.notice).map { "\(row.url.path):\n\($0)" } }
+        if !diagnostics.isEmpty { sections.append(AppLanguage.text("Engine diagnostics:") + "\n" + diagnostics) }
         return sections.joined(separator: "\n\n")
     }
 
@@ -362,13 +418,15 @@ final class ExportModel: ObservableObject {
         diagnostics = ""
         errorMessage = nil
         showDetails = false
-        status = "Checking input and output access…"
+        status = AppLanguage.text("Checking input and output access…")
         for index in files.indices {
             files[index].status = "Queued"
             files[index].progress = nil
             files[index].active = false
             files[index].output = nil
             files[index].error = nil
+            files[index].rawError = nil
+            files[index].notice = nil
         }
         inputIndices = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($0.element.url.resolvingSymlinksInPath().standardizedFileURL.path, $0.offset) })
         do {
@@ -379,12 +437,14 @@ final class ExportModel: ObservableObject {
             args.removeLast(2)
             if destination == nil, let index = args.firstIndex(of: "--output-dir") { args.removeSubrange(index...index + 1) }
             args += ["--managed-output", "--progress-json", "--"] + files.map { $0.url.path }
-            status = "Starting extraction…"
+            status = AppLanguage.text("Starting extraction…")
             try runner.start(arguments: args, events: { [weak self] events in
                 events.forEach { self?.apply($0) }
             }, completion: { [weak self] code, diagnostic in self?.finish(code: code, diagnostic: diagnostic) })
         } catch {
-            if (error as NSError).domain == NSCocoaErrorDomain && (error as NSError).code == NSUserCancelledError {
+            let nativeError = error as NSError
+            if let raw = nativeError.userInfo["ExtractChatRawDiagnostic"] as? String { diagnostics = raw }
+            if nativeError.domain == NSCocoaErrorDomain && nativeError.code == NSUserCancelledError {
                 status = error.localizedDescription
             } else { showFailure(error.localizedDescription) }
             finishSetupFailure()
@@ -420,18 +480,22 @@ final class ExportModel: ObservableObject {
             files[index].status = stage
             if let done = event.completed, let total = event.total, total > 0 {
                 files[index].progress = min(1, max(0, Double(done) / Double(total)))
-                status = "\(files[index].url.lastPathComponent): \(stage) — \(done) of \(total)"
+                status = AppLanguage.format("%1$@: %2$@ — %3$lld of %4$lld", files[index].url.lastPathComponent, AppLanguage.text(stage), done, total)
             } else {
                 files[index].progress = nil
-                status = "\(files[index].url.lastPathComponent): \(stage)…"
+                status = "\(files[index].url.lastPathComponent): \(AppLanguage.text(stage))…"
             }
-            if isCancelling { status = "Cancelling extraction and cleaning temporary files…" }
+            if isCancelling { status = AppLanguage.text("Cancelling extraction and cleaning temporary files…") }
         case "finished":
             if event.status == "cancelled" { cancellationAcknowledged = true }
             files[index].active = false
             files[index].status = event.status == "completed" ? "Completed" : event.status == "cancelled" ? "Cancelled" : "Failed"
             files[index].progress = event.status == "completed" ? 1 : nil
-            files[index].error = event.error
+            files[index].error = event.localized_error ?? event.error
+            files[index].rawError = event.error
+            if event.notices?.contains("no_continuity_turns") == true {
+                files[index].notice = AppLanguage.text("No visible conversation turns; the transcript was saved without continuity chunks.")
+            }
             if event.status == "completed", let output = event.output { files[index].output = URL(fileURLWithPath: output) }
         default: break
         }
@@ -444,37 +508,42 @@ final class ExportModel: ObservableObject {
         for index in files.indices where !["Completed", "Failed", "Cancelled"].contains(files[index].status) {
             files[index].status = cancelled ? "Cancelled" : "Failed"
             files[index].active = false
-            files[index].error = cancelled ? nil : diagnostic.isEmpty ? "The engine stopped without reporting a result (exit \(code))." : String(diagnostic.suffix(3000))
+            files[index].error = cancelled ? nil : AppLanguage.format("The engine stopped without reporting a result (exit %d). See Details.", code)
         }
         isRunning = false
         isCancelling = false
         let failed = files.filter { $0.status == "Failed" }.count
         let stopped = files.filter { $0.status == "Cancelled" }.count
-        status = "\(completedCount) completed, \(failed) failed, \(stopped) cancelled."
+        status = AppLanguage.format("Completed: %1$lld · Failed: %2$lld · Cancelled: %3$lld", completedCount, failed, stopped)
+        if let notice = files.compactMap(\.notice).first { status += " " + notice }
         if stopped > 0 {
-            status += cancellationAcknowledged ? " Temporary files were cleaned up; earlier completed results were kept." : " Earlier completed results were kept. The engine did not confirm cleanup; see Details."
+            status += " " + AppLanguage.text(cancellationAcknowledged ? "Temporary files were cleaned up; earlier completed results were kept." : "Earlier completed results were kept. The engine did not confirm cleanup; see Details.")
         }
         if failed > 0 {
             let firstFailure = files.first { $0.status == "Failed" }
-            let detail = firstFailure?.error ?? (diagnostic.isEmpty ? "The engine exited with status \(code)." : diagnostic)
+            let detail = firstFailure?.error ?? AppLanguage.format("The engine exited with status %d. See Details.", code)
             let message = (firstFailure.map { "\($0.url.lastPathComponent): " } ?? "") + String(detail.suffix(2800))
             showFailure(status + "\n" + String(message.suffix(3000)))
         } else if code != 0 && !cancelled {
-            showFailure(status + "\nThe engine exited with status \(code).\n" + String(diagnostic.suffix(3000)))
+            showFailure(status + "\n" + AppLanguage.format("The engine exited with status %d. See Details.", code))
         }
         batchFinished = true
         conversionDidFinish?()
-        if closeOnSuccess && code == 0 && !cancelled && errorMessage == nil && !files.isEmpty && completedCount == files.count {
+        if closeOnSuccess && code == 0 && !cancelled && errorMessage == nil && !files.isEmpty
+            && completedCount == files.count && files.allSatisfy({ $0.notice == nil }) {
             closeAfterSuccessfulExport?()
         }
     }
 
     private func showFailure(_ message: String) {
         var message = message
-        if ConversionPermissions.isAccessFailure(message) && !message.contains(ConversionPermissions.privacyAdvice) {
-            message += "\n\n" + ConversionPermissions.privacyAdvice
+        let advice = AppLanguage.text(ConversionPermissions.privacyAdvice)
+        if ConversionPermissions.isAccessFailure(message + "\n" + failureDetails) && !message.contains(advice) {
+            message += "\n\n" + advice
         }
-        if message.contains("Refusing to replace") { message += "\nUncheck Overwrite to create a numbered result folder without replacing existing files." }
+        if (message + "\n" + failureDetails).contains("Refusing to replace") {
+            message += "\n" + AppLanguage.text("Uncheck Overwrite to create a numbered result folder without replacing existing files.")
+        }
         errorMessage = message
         status = message
         showDetails = true
@@ -485,16 +554,11 @@ final class ExportModel: ObservableObject {
     func cancelExport() {
         guard isRunning, !isCancelling else { return }
         isCancelling = true
-        status = "Cancelling extraction and cleaning temporary files…"
+        status = AppLanguage.text("Cancelling extraction and cleaning temporary files…")
         runner.cancel()
     }
     func cancel() {
         if isRunning { cancelExport(); return }
-        if cancelButtonTitle == "Quit" { dismissConfiguration?(); return }
-        files = []
-        selection = []
-        settings = ExportSettings()
-        restore()
-        status = "Pending extraction cancelled. Previously saved settings and completed results were kept."
+        dismissConfiguration?()
     }
 }

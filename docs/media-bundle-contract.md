@@ -19,7 +19,8 @@ For a canonical conversation stem `<stem>`:
     └── artifacts/
         ├── generated/
         ├── uploaded/
-        └── derived/
+        ├── derived/
+        └── cached-images/
 ```
 
 `uploaded` takes precedence when the same canonical file identifier is also
@@ -43,6 +44,15 @@ records, when available:
 Artifact identity is based on `file-*`, `file_*`, or normalized
 `file-service://` identifiers. Signed URLs are transient transport metadata,
 not identity.
+
+An optional `cached_images` array is separate from `artifacts` and does not
+change `item_count`. Successful entries point to raster thumbnail copies under
+`<stem>/artifacts/cached-images/`, identify the original URL by its SHA-256
+digest, and list each turn/image-position occurrence. Failed captures have no
+path. Extract Chat reads these files locally and substitutes them only for the
+matching inline thumbnail preview; it never fetches thumbnail URLs. The saved
+source and full-size links remain clickable. Archives without a valid local
+copy retain the existing remote-link behavior.
 
 ## File behavior
 

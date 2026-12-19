@@ -1,0 +1,343 @@
+msgid ""
+msgstr "Project-Id-Version: extract-chat\nLanguage: ja\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgid "usage:"
+msgstr "使用法："
+
+msgid "error:"
+msgstr "エラー："
+
+msgid "positional arguments"
+msgstr "位置引数"
+
+msgid "options"
+msgstr "オプション"
+
+msgid "show this help message and exit"
+msgstr "このヘルプを表示して終了する"
+
+#, python-brace-format
+msgid "Extract a conversation from JSON or a LogGPT archive (.lgpt or .zip) in chronological order (v{version})."
+msgstr "JSON または LogGPT アーカイブ（.lgpt、.zip）から会話を時系列順に抽出します（v{version}）。"
+
+msgid "Chunk strategy and overlap mode are independent. Choose at most one overlap option and provide its numeric value.\nIf no overlap option is supplied, chunking repeats one complete prior turn. Use --chunk-overlap-turns 0 for no overlap."
+msgstr "分割方法と重複は独立しています。重複オプションを指定する場合は 1 つだけ選び、数値を入力します。\n既定では直前のターンを繰り返します。重複をなくすには --chunk-overlap-turns 0 を使います。"
+
+msgid "ChatGPT/Work, Claude, LogGPT Dots or Hermes Desktop JSON/LGPT/ZIP files or glob patterns (quote patterns for internal expansion)."
+msgstr "ChatGPT／Work、Claude、LogGPT Dots、Hermes Desktop の JSON／LGPT／ZIP ファイル、または glob パターン（パターンは引用符で囲みます）。"
+
+msgid "Emit structured job events to stdout and use managed per-input result folders."
+msgstr "構造化されたイベントを標準出力に書き出し、入力ごとに管理対象の結果フォルダを使用します。"
+
+msgid "Use safe per-input result folders even for a single file (number collisions unless --force)."
+msgstr "入力が 1 つでも安全な結果フォルダを使用します（--force がなければ名前が重複する場合に番号を付けます）。"
+
+msgid "Display time zone: local (default), UTC, IANA name such as America/Chicago, or UTC+05:30. Source epochs/UTC filenames are unchanged."
+msgstr "表示タイムゾーン：ローカル（デフォルト）、UTC、IANA 名、または UTC+05:30 など。元の時刻と UTC のファイル名は変わりません。"
+
+msgid "Include a collapsed linked conversation-turn index."
+msgstr "各ターンへのリンク付きの折りたたみ索引を追加します。"
+
+msgid "Tool payload display: readable view plus captured payload (default), indented JSON, captured payload only, or none to hide activity in HTML and Markdown."
+msgstr "ツールデータの表示：読みやすい表示と取得データ（既定）、インデント付き JSON、取得データのみ、または none で HTML と Markdown のアクティビティを非表示にします。"
+
+msgid "Reference entries: APA-style with exported bibliographic fields (default), or compact linked titles. Inline citation numbers are unchanged."
+msgstr "参考文献：書誌情報を使った APA 形式（既定）か、簡潔なタイトルリンク。引用番号は変わりません。"
+
+msgid "Output path. For batch mode this is the run root directory."
+msgstr "出力先。バッチモードでは実行のルートディレクトリになります。"
+
+msgid "Output format (default: markdown)"
+msgstr "出力形式（既定：markdown）"
+
+msgid "Path to a custom CSS file for HTML output."
+msgstr "HTML 出力に使うカスタム CSS ファイルのパス。"
+
+msgid "Enable verbose debug output."
+msgstr "詳細なデバッグ出力を有効にします。"
+
+msgid "Show program version and exit."
+msgstr "バージョンを表示して終了します。"
+
+msgid "Optional path to write logs to a file."
+msgstr "ログファイルのパス（任意）。"
+
+msgid "Force overwrite existing files."
+msgstr "既存のファイルを強制的に上書きします。"
+
+msgid "Destination directory. Archive input defaults to a sibling directory matching its conversation stem; generated names include UTC start and update dates."
+msgstr "出力先フォルダ。アーカイブは既定で会話のベース名を使った同階層のフォルダに出力し、生成名には UTC の開始日と更新日を含めます。"
+
+msgid "Artifact directory (default: OUTPUT_DIR/<conversation-stem>)."
+msgstr "添付ファイルのディレクトリ（既定：OUTPUT_DIR/<conversation-stem>）。"
+
+msgid "Convert embedded HTML tables to TSV artifacts."
+msgstr "埋め込み HTML 表を TSV ファイルに変換します。"
+
+msgid "Write conversation-only Markdown continuity chunks by default."
+msgstr "既定では会話のみを含む Markdown 分割ファイルを作成します。"
+
+msgid "Use clean conversation turns (default) or legacy full-detail transcript turns."
+msgstr "簡潔な会話（既定）または従来の詳細な記録を使用します。"
+
+msgid "Add a detail to conversation chunks; repeat this option to add more than one."
+msgstr "分割ファイルに詳細を追加します。複数追加するにはこのオプションを繰り返します。"
+
+msgid "Select chunk boundaries independently of overlap (requires --chunk; default: hybrid)."
+msgstr "重複と独立して分割位置を選びます（--chunk が必要、既定：hybrid）。"
+
+msgid "Maximum final chunk size including headers and overlap (requires --chunk; default: 524288)."
+msgstr "ヘッダーと重複部分を含む最大サイズ（--chunk が必要、既定：524288）。"
+
+msgid "Optional line limit per final chunk (requires --chunk)."
+msgstr "ファイルごとの行数上限（任意、--chunk が必要）。"
+
+msgid "Optional token limit per final chunk (requires --chunk)."
+msgstr "ファイルごとのトークン数上限（任意、--chunk が必要）。"
+
+msgid "Tokenizer encoding for --chunk-max-tokens (default: o200k_base)."
+msgstr "--chunk-max-tokens のエンコーディング（既定：o200k_base）。"
+
+msgid "Conversation chunks per upload batch in generated context-move instructions (requires --chunk; default: 10)."
+msgstr "引き継ぎ手順のアップロード 1 回あたりのファイル数（--chunk が必要、既定：10）。"
+
+msgid "Repeat N complete prior turns. N is required when this option is used; use 0 for no overlap."
+msgstr "直前の N ターンを繰り返します。N は必須です。0 で重複を無効にします。"
+
+msgid "Repeat up to N prior lines. N is required when this option is used."
+msgstr "直前の最大 N 行を繰り返します。N は必須です。"
+
+msgid "Repeat up to BYTES of prior content. BYTES is required when this option is used."
+msgstr "直前の内容を最大 BYTES バイト繰り返します。BYTES は必須です。"
+
+msgid "Show a schema drift summary only, or every warning entry (default: summary)."
+msgstr "スキーマ変更の概要またはすべての警告を表示します（既定：summary）。"
+
+msgid "Write a media inventory JSON file under a conversation-named subdirectory next to the output."
+msgstr "出力先の会話名サブフォルダにメディア一覧の JSON ファイルを書き出します。"
+
+msgid "Use `gh` to file schema-drift issues automatically when warnings occur, with duplicate detection."
+msgstr "警告時に `gh` でスキーマ変更を自動報告し、重複を検出します。"
+
+#, python-brace-format
+msgid "GitHub repository for automatic schema issue filing (default: {repo})."
+msgstr "スキーマ問題を自動報告する GitHub リポジトリ（既定：{repo}）。"
+
+msgid "Assistant turn ID to export when using --format jekyll."
+msgstr "--format jekyll で出力するアシスタントターンの ID。"
+
+msgid "Base slug used for generated filenames when using --format jekyll."
+msgstr "--format jekyll で生成するファイル名のベーススラッグ。"
+
+msgid "Layout value to include in generated front matter for Jekyll output (default: page)"
+msgstr "Jekyll のフロントマターに含めるレイアウト値（既定：page）"
+
+msgid "Title to use for the references page when exporting to Jekyll."
+msgstr "Jekyll の参考文献ページのタイトル。"
+
+msgid "Directory of JSON files to batch-process into markdown/html validation outputs."
+msgstr "一括で Markdown／HTML の検証出力を作る JSON フォルダ。"
+
+msgid "Formats to generate in batch mode (default: both)."
+msgstr "バッチ出力の形式（既定：both）。"
+
+msgid "Chunk options require --chunk."
+msgstr "分割オプションには --chunk が必要です。"
+
+msgid "--chunk-include cannot be used with --chunk-content transcript."
+msgstr "--chunk-include は --chunk-content transcript と併用できません。"
+
+msgid "Continuity chunks require Markdown or both output formats."
+msgstr "分割には Markdown または両方の出力形式が必要です。"
+
+msgid "input_file is required unless --batch-dir is provided"
+msgstr "--batch-dir を使わない場合は input_file が必要です。"
+
+#, python-brace-format
+msgid "Input or pattern has no matches: {path}"
+msgstr "入力またはパターンに一致するファイルがありません：{path}"
+
+#, python-brace-format
+msgid "Unsupported input (expected JSON, LGPT or ZIP): {path}"
+msgstr "未対応の入力です（JSON、LGPT、ZIP のいずれかが必要）：{path}"
+
+#, python-brace-format
+msgid "Permission denied: {path}"
+msgstr "アクセスが拒否されました：{path}"
+
+#, python-brace-format
+msgid "File not found: {path}"
+msgstr "ファイルが見つかりません：{path}"
+
+#, python-brace-format
+msgid "Invalid JSON at line {line}, column {column}."
+msgstr "JSON が無効です（{line} 行 {column} 列）。"
+
+msgid "The archive is not a readable ZIP or LGPT file."
+msgstr "読み取り可能な ZIP または LGPT アーカイブではありません。"
+
+#, python-brace-format
+msgid "Unsafe ZIP member: {path}"
+msgstr "安全ではない ZIP エントリ：{path}"
+
+#, python-brace-format
+msgid "ZIP symlinks are not supported: {path}"
+msgstr "ZIP 内のシンボリックリンクには対応していません：{path}"
+
+#, python-brace-format
+msgid "Duplicate ZIP destination: {path}"
+msgstr "ZIP の展開先が重複しています：{path}"
+
+#, python-brace-format
+msgid "Case-colliding ZIP directory: {path}"
+msgstr "大文字と小文字だけが異なる ZIP フォルダがあります：{path}"
+
+#, python-brace-format
+msgid "Expected one conversation JSON in {path}; found {count}"
+msgstr "{path} に会話 JSON が 1 件必要ですが、{count} 件見つかりました。"
+
+msgid "Unsupported or ambiguous conversation JSON; expected ChatGPT/Work, Claude, LogGPT Dots, or Hermes Desktop."
+msgstr "未対応または判定できない会話 JSON です。ChatGPT／Work、Claude、LogGPT Dots、または Hermes Desktop のエクスポートが必要です。"
+
+#, python-brace-format
+msgid "Refusing to replace an unmanaged output: {path}"
+msgstr "管理対象外の出力は置き換えません：{path}"
+
+#, python-brace-format
+msgid "Refusing to replace a folder without an Extract Chat result marker: {path}"
+msgstr "Extract Chat の結果マーカーがないフォルダは置き換えません：{path}"
+
+#, python-brace-format
+msgid "Refusing to replace a result with an unrecognized result marker: {path}"
+msgstr "結果マーカーが不明なため置き換えません：{path}"
+
+#, python-brace-format
+msgid "Refusing to replace a result with unrecognized or additional files: {path}\n{details}"
+msgstr "不明または追加のファイルがある結果は置き換えません：{path}\n{details}"
+
+msgid "Conversion failed"
+msgstr "変換に失敗しました"
+
+#, python-brace-format
+msgid "Could not convert {path} ({format}): {error}"
+msgstr "{path}（{format}）を変換できませんでした：{error}"
+
+msgid "completed"
+msgstr "完了"
+
+msgid "failed"
+msgstr "失敗"
+
+msgid "cancelled"
+msgstr "中止"
+
+#, python-brace-format
+msgid "Unrecognized arguments: {value}"
+msgstr "不明な引数：{value}"
+
+#, python-brace-format
+msgid "Required arguments: {value}"
+msgstr "必須の引数：{value}"
+
+#, python-brace-format
+msgid "Schema drift was detected. Export continued with fallback handling where possible. Warning codes: {codes}. Please open a GitHub issue and attach the generated schema exception report plus a redacted sample JSON when possible. Issue link: {url}"
+msgstr "スキーマの変更が検出されました。可能な範囲でエクスポートを続行しました。警告コード：{codes}。できればレポートと匿名化した JSON を添えて報告してください：{url}"
+
+msgid "--batch-dir cannot be combined with positional input files"
+msgstr "--batch-dir は位置引数の入力ファイルと併用できません。"
+
+msgid "Managed multi-file jobs use --output-dir, not --output or --artifact-dir"
+msgstr "管理対象の処理では --output や --artifact-dir ではなく --output-dir を使用してください。"
+
+msgid "Automatic GitHub filing and --log-file remain single-file/validation workflows"
+msgstr "GitHub の自動報告と --log-file は単一ファイルまたは検証時のみ使用できます。"
+
+msgid "A single turn exceeds the selected limits with --chunk-strategy turn"
+msgstr "--chunk-strategy turn で 1 ターンが上限を超えています。"
+
+msgid "The selected line/token limits cannot fit any content"
+msgstr "指定した行数／トークン数の上限には内容が収まりません。"
+
+msgid "Overlap values cannot be negative"
+msgstr "重複量は負の値にできません。"
+
+msgid "Choose only one overlap mode: turns, lines, or bytes"
+msgstr "重複単位はターン、行、バイトのいずれか 1 つを選んでください。"
+
+msgid "upload_batch_size must be positive"
+msgstr "upload_batch_size は正の数にしてください。"
+
+msgid "No visible conversation turns; the transcript was saved without continuity chunks."
+msgstr "表示可能なメッセージがないため、分割せずに記録を保存しました。"
+
+msgid "turn"
+msgstr "ターン"
+
+msgid "turns"
+msgstr "ターン"
+
+msgid "Jump to content"
+msgstr "コンテンツへ移動"
+
+msgid "Illustration"
+msgstr "イラスト"
+
+msgid "Chart"
+msgstr "グラフ"
+
+msgid "Interactive chart"
+msgstr "インタラクティブグラフ"
+
+msgid "Quadratic explorer"
+msgstr "二次方程式エクスプローラー"
+
+msgid "Table"
+msgstr "表"
+
+msgid "Writing"
+msgstr "文章"
+
+msgid "Code"
+msgstr "コード"
+
+msgid "Video"
+msgstr "動画"
+
+msgid "Audio"
+msgstr "音声"
+
+msgid "Images"
+msgstr "画像"
+
+msgid "View table"
+msgstr "表を表示"
+
+msgid "Open PDF in new tab"
+msgstr "新しいタブでPDFを開く"
+
+msgid "Zoom out"
+msgstr "縮小"
+
+msgid "Fit"
+msgstr "全体表示"
+
+msgid "Zoom in"
+msgstr "拡大"
+
+msgid "Close"
+msgstr "閉じる"
+
+msgid "File"
+msgstr "ファイル"
+
+msgid "File details"
+msgstr "ファイルの詳細"
+
+msgid "Uploaded files"
+msgstr "アップロードしたファイル"
+
+msgid "Artifacts"
+msgstr "成果物"
+
+msgid "Showing the first {shown} of {total} rows. Download the file for all rows."
+msgstr "全{total}行のうち最初の{shown}行を表示しています。すべての行を見るにはファイルをダウンロードしてください。"

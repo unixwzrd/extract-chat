@@ -16,10 +16,10 @@ final class ConversionPermissions {
 
     func usesSystemFolderAccess(_ url: URL) -> Bool {
         guard let home = Self.userHome else { return false }
-        return ["Downloads", "Documents"].contains { contains(home.appendingPathComponent($0, isDirectory: true), url) }
+        return contains(home.appendingPathComponent("Downloads", isDirectory: true), url)
     }
 
-    static let privacyAdvice = "For Downloads or Documents, enable access in System Settings > Privacy & Security > Files & Folders. macOS may attribute CLI access to your terminal application. Other locations can be authorized with File > Authorize Working Folders… or extract-chat --grant-access. Filesystem permissions and other macOS protections still apply."
+    static let privacyAdvice = "For Downloads, check System Settings > Privacy & Security > Files & Folders. Use File > Authorize Working Folders… or extract-chat --grant-access for Documents and other locations. macOS may attribute CLI privacy access to your terminal application."
 
     static func isAccessFailure(_ text: String) -> Bool {
         let text = text.lowercased()
@@ -34,10 +34,10 @@ final class ConversionPermissions {
                 let file = try FileHandle(forReadingFrom: url)
                 try file.close()
             } catch {
-                throw failure("Cannot read \(url.path): \(error.localizedDescription)\n\(Self.privacyAdvice)")
+                throw failure("Cannot read %1$@: %2$@", url.path, error.localizedDescription)
             }
         } else if !FileManager.default.isReadableFile(atPath: url.path) {
-            throw failure("Cannot read \(url.path). Download cloud files in Finder if needed, or authorize their location with File > Authorize Working Folders….")
+            throw failure("Cannot read %@. Download the file in Finder if needed, or authorize its folder.", url.path)
         }
     }
 
@@ -65,17 +65,17 @@ final class ConversionPermissions {
         }
     }
 
-    func authorizeFolders(suggested: URL? = nil, title: String = "Authorize Working Folders") throws -> [URL] {
+    func authorizeFolders(suggested: URL? = nil, title: String = "Working Folder Access") throws -> [URL] {
         let panel = NSOpenPanel()
-        panel.title = title
-        panel.message = "Select folders containing your conversations, artifacts, and extraction destinations. Access includes subfolders and is remembered for GUI and CLI runs. This does not choose an output destination."
-        panel.prompt = "Allow Access"
+        panel.title = AppLanguage.text(title)
+        panel.message = AppLanguage.text("Select folders to authorize, including their subfolders. Access is remembered for the app and CLI. This does not choose an output destination.")
+        panel.prompt = AppLanguage.text("Allow Access")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = suggested == nil
         panel.directoryURL = suggested
         guard panel.runModal() == .OK else {
-            throw NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError, userInfo: [NSLocalizedDescriptionKey: "Folder authorization cancelled. No extraction was started."])
+            throw NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError, userInfo: [NSLocalizedDescriptionKey: AppLanguage.text("Folder authorization cancelled. No extraction was started.")])
         }
         if let suggested, !panel.urls.contains(where: { contains($0, suggested) }) {
             throw failure("Select the requested folder or a parent that contains it. No permission for the requested path was remembered.")
@@ -146,29 +146,27 @@ final class ConversionPermissions {
             let canonical = root.resolvingSymlinksInPath().standardizedFileURL
             guard checked.insert(canonical.path).inserted else { continue }
             acquire(root)
-            // These locations are declared by the signed app. The actual
-            // engine write requests system consent; do not replace a TCC denial
-            // with our own folder picker or redirect the user's destination.
+            // Downloads has a signed entitlement. Let the actual engine
+            // write request macOS privacy consent and preserve the destination.
             if usesSystemFolderAccess(root) { continue }
             if !FileManager.default.isWritableFile(atPath: root.path) { restoreAccess(to: root) }
             if FileManager.default.isWritableFile(atPath: root.path) { continue }
-            let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError, userInfo: [NSLocalizedDescriptionKey: "Folder access was cancelled. Nothing was extracted. Choose Folder to authorize a destination, or try OK again to save beside the input."])
+            let cancelled = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError, userInfo: [NSLocalizedDescriptionKey: AppLanguage.text("Folder access was cancelled. Nothing was extracted. Select Extract to try again, or use Choose Folder to change the destination.")])
             let explanation = NSAlert()
             explanation.icon = NSApp.applicationIconImage
             explanation.alertStyle = .informational
-            explanation.messageText = "Select the output folder"
-            let location = destination == nil ? "beside your input files" : "in your chosen destination"
-            explanation.informativeText = "To save \(location), select “\(root.lastPathComponent)” in the next window. macOS needs permission to write here. Extract Chat will remember this access for next time."
-            explanation.addButton(withTitle: "OK")
-            explanation.addButton(withTitle: "Cancel")
+            explanation.messageText = AppLanguage.text("Allow access to the output folder")
+            explanation.informativeText = AppLanguage.format("Select “%@” in the next window to let Extract Chat save results there. Access will be remembered.", root.lastPathComponent)
+            explanation.addButton(withTitle: AppLanguage.text("Continue"))
+            explanation.addButton(withTitle: AppLanguage.text("Cancel"))
             guard explanation.runModal() == .alertFirstButtonReturn else { throw cancelled }
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
             panel.allowsMultipleSelection = false
             panel.directoryURL = root
-            panel.title = "Select Folder"
-            panel.prompt = "Select Folder"
+            panel.title = AppLanguage.text("Select Folder")
+            panel.prompt = AppLanguage.text("Select Folder")
             guard panel.runModal() == .OK, let chosen = panel.url else {
                 throw cancelled
             }
@@ -177,10 +175,10 @@ final class ConversionPermissions {
             }
             acquire(chosen)
             guard FileManager.default.isWritableFile(atPath: root.path) else {
-                throw failure("The folder is still not writable: \(root.path). Check its permissions or use Choose Folder.")
+                throw failure("The folder is still not writable: %@. Check its permissions or use Choose Folder.", root.path)
             }
             do { try remember(chosen) }
-            catch { throw failure("Could not remember access to \(root.path): \(error.localizedDescription). No extraction was started.") }
+            catch { throw failure("Could not remember access to %1$@: %2$@. No extraction was started.", root.path, error.localizedDescription) }
         }
     }
 
@@ -189,7 +187,10 @@ final class ConversionPermissions {
         accessing.removeAll()
     }
 
-    private func failure(_ message: String) -> NSError {
-        NSError(domain: "ExtractChat.Permissions", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    private func failure(_ message: String, _ values: CVarArg...) -> NSError {
+        NSError(domain: "ExtractChat.Permissions", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: AppLanguage.format(message, arguments: values),
+            "ExtractChatRawDiagnostic": String(format: message, arguments: values),
+        ])
     }
 }

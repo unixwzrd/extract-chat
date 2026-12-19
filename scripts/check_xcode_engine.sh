@@ -6,6 +6,12 @@ helper="${SCRIPT_INPUT_FILE_0:?Xcode must declare the helper bundle as an input}
 fail() { echo "error: $*" >&2; exit 1; }
 [[ -x "$helper/Contents/MacOS/extract-chat" ]] || fail "Bundled engine is missing. Run scripts/build_macos_helper.sh in the qualified build environment first."
 [[ -s "$helper/Contents/Resources/default.css" ]] || fail "Default stylesheet is missing. Rebuild the bundled helper."
+resources="$helper/Contents/Resources/extract_chat"
+[[ -s "$resources/vendor/chart.umd.js" ]] || fail "Bundled Chart.js is missing. Rebuild the bundled helper."
+[[ -s "$resources/vendor/Chart.js-LICENSE.txt" ]] || fail "Chart.js license notice is missing. Rebuild the bundled helper."
+for locale in es fr de ja zh-Hans; do
+    [[ -s "$resources/locale/$locale/LC_MESSAGES/extract_chat.mo" ]] || fail "Bundled $locale engine translation is missing. Rebuild the bundled helper."
+done
 if [[ "${CODE_SIGNING_ALLOWED:-YES}" != NO && "${EXPANDED_CODE_SIGN_IDENTITY:-}" == - ]]; then
     fail "Xcode selected Sign to Run Locally. Select your Apple Development team and enable automatic signing in Signing & Capabilities; the prepared engine uses certificate signing."
 fi

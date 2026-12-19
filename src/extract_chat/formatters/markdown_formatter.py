@@ -10,10 +10,13 @@ from typing import Any
 from extract_chat.formatters.base import BaseFormatter, FormattingError
 from extract_chat.formatters.activity_details import JSON_DISPLAY_LABELS, render_activity_details, render_context_citations, render_image_generation
 from extract_chat.formatters.turn_index import render_turn_index, turn_anchors
-from extract_chat.formatters.display_links import clean_markdown_links, partition_media_items, render_related_links, render_unavailable_artifact
+from extract_chat.formatters.display_links import clean_markdown_links, group_artifacts, is_image_artifact, partition_media_items, render_local_upload, render_related_links, render_unavailable_artifact
+from extract_chat.formatters.widget_previews import preview_markdown_widgets, replace_memory_placeholder
 from extract_chat.processors.reference_processing.reference_utils import (
     build_reference_payload,
+    escape_reference_text,
     format_apa_reference_entry,
+    format_reference_excerpt,
     replace_inline_citation_markers,
 )
 from extract_chat.schemas.render_models import (
@@ -45,6 +48,7 @@ class MarkdownFormatter(BaseFormatter):
     def format_conversation(self, conversation: Any) -> str:
         try:
             document = self._coerce_document(conversation)
+            turns = self._transcript_turns(document)
             lines: list[str] = []
 
             metadata = document.get_metadata()
@@ -70,13 +74,13 @@ class MarkdownFormatter(BaseFormatter):
             if metadata.get("default_model_slug"):
                 lines.append(f"**Default Model:** {metadata['default_model_slug']}")
                 lines.append("")
-            if any(turn.tools_used for turn in document.turns):
+            if self.show_activity and any(turn.tools_used for turn in document.turns):
                 lines.extend([f"**Tool JSON:** {JSON_DISPLAY_LABELS[self.config.get('tool_json', 'readable')]}", ""])
 
             lines.append("---")
             lines.append("")
             if self.config.get("turn_index"):
-                lines.extend([render_turn_index(document.turns, self._format_timestamp, html=False), ""])
+                lines.extend([render_turn_index(turns, self._format_timestamp, html=False), ""])
 
             if document.system_context:
                 lines.append("## System Context")
@@ -92,7 +96,7 @@ class MarkdownFormatter(BaseFormatter):
             lines.append("## Conversation")
             lines.append("")
 
-            for turn in document.turns:
+            for turn in turns:
                 lines.extend(self._render_turn(turn))
 
             return self._normalize_text(clean_markdown_links("\n".join(lines).rstrip() + "\n"))
@@ -135,6 +139,7 @@ class MarkdownFormatter(BaseFormatter):
                         role="assistant",
                         turn_id=str(metadata.get("turn_id") or "legacy"),
                         timestamp=metadata.get("timestamp"),
+                        metadata={"activity_only": True} if not self.show_activity else {},
                         tools_used=[
                             ToolActivityItem(
                                 category="internal",
@@ -168,7 +173,8 @@ class MarkdownFormatter(BaseFormatter):
         return document
 
     def _render_turn(self, turn: RenderTurn) -> list[str]:
-        lines = [turn_anchors(turn), f"### {'Exported activity' if turn.metadata.get('activity_only') else turn.role.title()}", "", f"**Turn:** {turn.turn_id}", ""]
+        title = ("Exported activity" if self.show_activity else "Artifacts") if turn.metadata.get("activity_only") else turn.role.title()
+        lines = [turn_anchors(turn), f"### {title}", "", f"**Turn:** {turn.turn_id}", ""]
         if turn.timestamp is not None:
             lines.append(f"**Time:** {self._format_timestamp(turn.timestamp)}")
         lines.append("")
@@ -177,9 +183,15 @@ class MarkdownFormatter(BaseFormatter):
         if turn.metadata.get("context_citations"):
             lines.extend([render_context_citations(turn.metadata["context_citations"], html=False), ""])
 
-        if turn.role == "assistant" and turn.tools_used:
+        if self.show_activity and turn.role == "assistant" and turn.tools_used:
             lines.append(self._render_tools_used(turn.tools_used))
             lines.append("")
+
+        artifacts, links = partition_media_items(turn.media_items, turn.references_table)
+        uploads, previews, other = group_artifacts(artifacts, turn.role)
+        leading = [item for item in previews if item.metadata.get("preview_before_answer")]
+        if leading:
+            lines.extend([self._render_media(leading, inline=True), ""])
 
         content = turn.content or ""
         if turn.role == "assistant" and turn.references_table:
@@ -187,6 +199,11 @@ class MarkdownFormatter(BaseFormatter):
             if refs:
                 content = replace_inline_citation_markers(content, refs)
         if content.strip():
+            if turn.role == "assistant":
+                content = preview_markdown_widgets(
+                    replace_memory_placeholder(content, has_context_citations=bool(turn.metadata.get("context_citations"))),
+                    include_source=self.show_activity,
+                )
             lines.append(content.strip())
             lines.append("")
 
@@ -196,9 +213,14 @@ class MarkdownFormatter(BaseFormatter):
                 lines.append(rendered_references)
                 lines.append("")
 
-        artifacts, links = partition_media_items(turn.media_items, turn.references_table)
-        if artifacts:
-            lines.append(self._render_media(artifacts))
+        trailing = [item for item in previews if not item.metadata.get("preview_before_answer")]
+        if trailing:
+            lines.extend([self._render_media(trailing, inline=True), ""])
+        if uploads:
+            lines.append(self._render_media(uploads, uploaded=True))
+            lines.append("")
+        if other:
+            lines.append(self._render_media(other))
             lines.append("")
         if links:
             lines.append(render_related_links(links))
@@ -214,32 +236,38 @@ class MarkdownFormatter(BaseFormatter):
     def _render_tools_used(self, tools: list[ToolActivityItem]) -> str:
         return render_activity_details(tools, html=False, json_mode=self.config.get("tool_json", "readable"), format_time=self._format_timestamp)
 
-    def _render_media(self, media_items: list[MediaItem]) -> str:
-        lines = ["<details>", "<summary>Artifacts</summary>", ""]
+    def _render_media(self, media_items: list[MediaItem], *, inline: bool = False, uploaded: bool = False) -> str:
+        lines = ['<div class="artifact-list">', ""] if inline else [
+            "<details open>" if uploaded else "<details>",
+            "<summary>Uploaded files</summary>" if uploaded else "<summary>Artifacts</summary>",
+            "",
+        ]
         for item in media_items:
             if item.metadata.get("unavailable_reason"):
                 lines.append(render_unavailable_artifact(item))
                 continue
-            lines.append(f"**{item.kind}**")
             local_path = item.metadata.get("local_path")
             original_url = item.metadata.get("original_url")
             canonical_id = item.metadata.get("canonical_id")
             mime_type = str(item.metadata.get("mime_type") or "").lower()
             suffix = Path(item.url or "").suffix.lower()
             table_rows = item.metadata.get("table_rows")
-            if item.url and local_path:
+            if uploaded and item.url and local_path:
+                lines.extend([render_local_upload(item, item.url), ""])
                 if isinstance(table_rows, list) and table_rows:
                     lines.extend(self._render_artifact_table(table_rows))
+                    lines.append("")
+                continue
+            kind = suffix[1:].upper() + " preview" if table_rows and suffix in {".csv", ".tsv"} else item.kind
+            lines.extend([f"**{kind}**", ""])
+            if item.url and local_path:
+                if item.metadata.get("preview_in_content"):
+                    lines.append(f"- Local: [{item.label}]({item.url})")
+                elif isinstance(table_rows, list) and table_rows:
+                    lines.extend(self._render_artifact_table(table_rows))
+                    lines.append("")
                     lines.append(f"- Download original: [{item.label}]({item.url})")
-                elif mime_type.startswith("image/") or suffix in {
-                    ".png",
-                    ".jpg",
-                    ".jpeg",
-                    ".gif",
-                    ".webp",
-                    ".avif",
-                    ".svg",
-                }:
+                elif is_image_artifact(item.url, mime_type):
                     lines.append(f"![{item.label}]({item.url})")
                     lines.append(f"- Download image: [{item.label}]({item.url})")
                 elif mime_type.startswith("audio/") or suffix in {
@@ -270,13 +298,14 @@ class MarkdownFormatter(BaseFormatter):
                 if original_url:
                     lines.append(f"- Remote: `{original_url}`")
             elif item.url:
-                lines.append(f"- Link: [{item.label}]({item.url})")
+                label = escape_reference_text(item.label, html=False) if item.kind == "Image search result" else item.label
+                lines.append(f"- Link: [{label}]({item.url})")
             else:
                 lines.append(f"- Value: `{item.label}`")
-            if item.metadata.get("image_generation"):
+            if self.show_activity and item.metadata.get("image_generation"):
                 lines.append(render_image_generation(item.metadata["image_generation"], html=False))
             lines.append("")
-        lines.append("</details>")
+        lines.append("</div>" if inline else "</details>")
         return "\n".join(lines).strip()
 
     def _render_artifact_table(self, rows: list[list[str]]) -> list[str]:
@@ -284,7 +313,8 @@ class MarkdownFormatter(BaseFormatter):
         padded = [list(row) + [""] * (width - len(row)) for row in rows]
 
         def cell(value: str) -> str:
-            return str(value).replace("|", "\\|").replace("\n", "<br>")
+            escaped = escape(str(value)).encode("ascii", "xmlcharrefreplace").decode("ascii")
+            return re.sub(r"([\\|`*_\[\]~])", r"\\\1", escaped).replace("\n", "<br>")
 
         lines = ["| " + " | ".join(cell(value) for value in padded[0]) + " |"]
         lines.append("| " + " | ".join("---" for _ in range(width)) + " |")
@@ -321,21 +351,17 @@ class MarkdownFormatter(BaseFormatter):
                 if occ.get("unique_id")
             )
             seq = meta.get("seq") or index
-            citation = format_apa_reference_entry(meta, html=False)
-            snippets: list[str] = []
-            text = (meta.get("text") or "").strip().replace("\n", " ")
-            if text and not meta.get("is_fallback"):
-                snippets.append(f'"{text}"')
+            citation = format_apa_reference_entry(meta, html=False, style=self.config.get("reference_style", "apa"))
             backlinks = [
                 f"[{occ.get('backlink_label')}^](#ref-source-{occ.get('unique_id')})"
                 for occ in occurrences
                 if occ.get("unique_id") and occ.get("backlink_label")
             ]
             line = f"- Ref {seq}. {citation}"
-            if snippets:
-                line = f"{line} {' '.join(snippets)}"
             if backlinks:
                 line = f"{line} {', '.join(backlinks)}"
+            if excerpt := format_reference_excerpt(meta, html=False):
+                line = f"{line}{excerpt}"
             if anchors:
                 line = f"{anchors} {line}"
             lines.append(line.strip())
@@ -360,7 +386,7 @@ class MarkdownFormatter(BaseFormatter):
                 if occ.get("unique_id")
             )
             seq = meta.get("seq") or index
-            citation = format_apa_reference_entry(meta, html=False)
+            citation = format_apa_reference_entry(meta, html=False, style=self.config.get("reference_style", "apa"))
             backlinks = [
                 f"[{occ.get('backlink_label')}^](#ref-source-{occ.get('unique_id')})"
                 for occ in occurrences

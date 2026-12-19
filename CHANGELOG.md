@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.1.0 — staging candidate (not released)
+
+- Open captured TSV files from compact cards in an offline reader with one record per line and sticky column headings. CSV previews scroll within the turn, with labeled samples for longer files. Click the filename for the original.
+
+- Display the original turn ID and full timestamp above each message in HTML and print. Show the recorded model beside the assistant heading, distinguishing a conversation default from a per-reply model.
+
+- Show captured attachments below their turns in HTML, including ChatGPT uploads identified by attachment ID. Enlarge images and local first-page PDF previews (macOS), zoom, pan and return to the same place. Open the full PDF in another tab or download the original by filename.
+
+- Restore two-way citation navigation for repeated sources and ChatGPT Work file citations. Numbered links open the relevant References section, and each return link goes back to the exact mention.
+
+- Render ChatGPT Work bar and line charts from saved data. Resolve workspace visualizations and CSV citations against local files, including byte-identical copies of a workbook. Show automation suggestions as text only.
+
+- Apply the reading view to standalone HTML across providers, with prominent model labels, content shortcuts and compact metadata. Place supported Claude previews beside the text that introduced them. Keep image thumbnails, citations and local file links.
+
+- Render supported Claude SVG drawings, native charts and interactive quadratic explorers offline. Link uploaded images and PDFs by file ID and show missing originals on their source turn.
+
+- Show small uploaded and generated CSV/TSV tables inline in Markdown. Rebuild supported Claude revenue threshold charts with offline sliders and optional Reset using bundled Chart.js, without running saved widget scripts.
+
+- Convert LogGPT single-chat Claude JSON and Plus archives to HTML, Markdown and continuity chunks. Follow the selected reply branch, link captured files and widget source, and reject incomplete message histories.
+
+- Add a None option to Tool Payload Display for HTML and Markdown transcripts with artifacts but no recorded tool activity or diagnostic payloads.
+
+- Separate transcript, continuity, HTML styling, and diagnostic options in the Mac app. Rename the tool payload modes and add hover help.
+- Put the continuity switch and options together, and make section headings, instructions and command previews easier to read.
+- Make the display time zone a selection-only menu with named zones and fixed UTC offsets.
+- Default continuity chunks to visible messages and concise file references. Add opt-ins for citations, image-generation prompts, tools, reasoning, and metadata; use `--chunk-content transcript` for the previous rendering.
+- Add macOS App Language settings and bundled UI and engine translations for English, Spanish, French, German, Japanese, and Simplified Chinese. Conversation text, filenames, and continuity chunks remain unchanged; HTML reading-view chrome follows the selected locale.
+- Localize the standalone HTML reading-view navigation and turn-count labels for Spanish, French, German, Japanese, and Simplified Chinese; use an unambiguous ISO date in the reading header.
+
+- Show static previews for supported exported assistant layouts and SVG diagrams, with inert source disclosures for supported and unsupported layouts. Do not execute archived scripts or fetch widget dependencies.
+- Render diagram cards driven by literal string lists, including centered boxes, column hints, and directional arrows.
+- Recreate exported quadratic-formula learning widgets from their saved coefficients, with editable values in HTML and a static graph in Markdown or when scripts are disabled.
+- Give quadratic-formula previews labeled graph grids, an inline fraction, and sliders with live coefficient values.
+- Render writing blocks as standalone cards. Give supported ChatGPT, Work and Claude bar and line charts shared offline Chart.js tooltips and legend toggles in HTML, with SVG fallbacks and expandable data tables.
+- Recognize colon-delimited writing blocks as draft cards alongside the tagged format.
+- Render delimited LaTeX as native MathML in HTML and writing cards, without loading scripts or changing Markdown equations outside the cards.
+- Resolve inline web and file citations using exact exported reference IDs and recorded file excerpts. Mark missing sources explicitly, and render exported inline links without repeating cited URLs under Artifacts.
+- Offer APA-style and Compact references with short, labeled excerpts, and render exported image-search widgets as source and image links without re-running searches.
+- Preview recorded image-search results inline and keep the direct image link under Artifacts. Remote previews load only when viewing the transcript.
+- Restore asynchronous image search galleries from ordered thumbnail and full-size URLs in the export, without replaying the search.
+- Use thumbnails saved in LogGPT Plus archives for offline previews in HTML and Markdown. Keep the original source and full-size links, and preserve the thumbnail mapping when copying or renaming the result folder.
+- List uploaded files visibly, with optional image previews and link-only document downloads. Show captured generated images and small CSV/TSV tables inline, including files referenced by generated download links.
+- Fit inline chart images inside the HTML transcript. Skip empty image placeholders, resolve reference-backed links, and display saved widget colors, badges, and follow-up suggestions without replaying them.
+- Show captured generated images before the final reply when the conversation records the image tool result first. Keep saved card and gallery thumbnails in their respective slots, and render place cards and an offline coordinate plot from saved map points.
+
+- Rename the macOS conversion button to Extract. Cancel before extraction quits without saving pending changes; Cancel during extraction stops the batch, preserves completed results, and becomes Quit after cleanup.
+- Default Finder-opened exports to managed result folders beside their source files, without replacing the saved destination or bypassing macOS folder permissions.
+- Allow managed overwrite when Finder has added only `.DS_Store` metadata. Keep protecting unrelated files, and name unexpected or missing paths without printing CLI usage.
+- Remove the temporary macOS Documents exception. Use the system folder picker and remembered folder grants for Documents and other working locations; Downloads retains its standard entitlement.
+
 ## 2026-11-19 — 1.0.0
 
 GitHub source/support tag: `v1.0.0`. The native macOS build has been uploaded to App Store Connect; this source tag does not indicate App Store approval or public availability of the native app.

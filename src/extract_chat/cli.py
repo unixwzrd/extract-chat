@@ -20,16 +20,19 @@ from hashlib import sha1
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
+from zipfile import BadZipFile
 
 from pydantic import ValidationError
 
 from extract_chat import __version__
-from extract_chat.archive import ARCHIVE_SUFFIXES, extract_archive
+from extract_chat.archive import ARCHIVE_SUFFIXES, ArchiveError, extract_archive
 from extract_chat.artifact_package import attach_local_artifacts, copy_artifact_package, load_artifact_entries, validate_artifact_package_destination
-from extract_chat.chunking import ChunkOptions, build_markdown_chunks, write_chunk_bundle
+from extract_chat.formatters.activity_details import TOOL_JSON_MODES
+from extract_chat.chunking import CHUNK_INCLUDES, ChunkOptions, ChunkingError, NoContinuityTurns, build_markdown_chunks, write_chunk_bundle
 from extract_chat.context.document_context import DocumentContext
 from extract_chat.formatters import HTMLFormatter, MarkdownFormatter
 from extract_chat.formatters.jekyll_formatter import JekyllTurnExporter
+from extract_chat.i18n import LocalizedArgumentParser, display_exception, tr
 from extract_chat.adapters import parse_source
 from extract_chat.processors.turn_processor import TurnProcessorV2
 from extract_chat.schemas.conversation import Conversation
@@ -62,6 +65,7 @@ class ExportResult:
     failure_message: str | None = None
     media_inventory_path: Path | None = None
     elapsed_seconds: float = 0.0
+    localized_failure_message: str | None = None
 
 
 def _slugify(value: str | None) -> str:
@@ -149,13 +153,12 @@ def _emit_schema_warnings(
     if diagnostics.warnings:
         issue_url = _build_schema_issue_url(diagnostics=diagnostics, input_path=input_path)
         codes = ", ".join(sorted({warning.code for warning in diagnostics.warnings}))
-        logger.warning(
+        logger.warning("%s", tr(
             "Schema drift was detected. Export continued with fallback handling where possible. "
-            "Warning codes: %s. Please open a GitHub issue and attach the generated schema exception report plus a redacted sample JSON when possible. "
-            "Issue link: %s",
-            codes or "none",
-            issue_url,
-        )
+            "Warning codes: {codes}. Please open a GitHub issue and attach the generated schema exception report plus a redacted sample JSON when possible. "
+            "Issue link: {url}",
+            codes=codes or "none", url=issue_url,
+        ))
 
 
 def _schema_report_path(
@@ -434,6 +437,7 @@ def export_file(
     timezone: str = "local",
     turn_index: bool = False,
     tool_json: str = "readable",
+    reference_style: str = "apa",
     artifact_destination: Path | None = None,
     media_inventory_dir: Path | None = None,
     working_directory: Path | None = None,
@@ -539,10 +543,11 @@ def export_file(
             document: RenderDocument = processor.process_conversation(conversation)
             document.schema_diagnostics = diagnostics
 
-            config = {"css_file": css_file, "verbose": verbose, "timezone": timezone, "turn_index": turn_index, "tool_json": tool_json}
+            config = {"css_file": css_file, "verbose": verbose, "timezone": timezone, "turn_index": turn_index, "tool_json": tool_json, "reference_style": reference_style}
             formatter = HTMLFormatter(config) if format_name == "html" else MarkdownFormatter(config)
             output_path = _resolve_single_output_path(input_file, output, format_name)
-            attach_local_artifacts(document=document, input_path=input_path, output_path=output_path, artifact_destination=artifact_destination)
+            attach_local_artifacts(document=document, input_path=input_path, output_path=output_path,
+                                   artifact_destination=artifact_destination, html_previews=format_name == "html")
             unavailable_count = sum(bool(item.metadata.get("unavailable_reason")) for turn in document.turns for item in turn.media_items)
             if unavailable_count:
                 warning_codes.append("unavailable_artifact")
@@ -561,10 +566,15 @@ def export_file(
             if format_name == "markdown" and chunk_options is not None:
                 report("chunking")
                 chunk_stem = output_path.stem
-                bundle = build_markdown_chunks(document, stem=chunk_stem, options=chunk_options, formatter_config={"timezone": timezone, "tool_json": tool_json})
-                chunk_dir = output_path.parent / f"{chunk_stem}-chunks"
-                write_chunk_bundle(bundle, chunk_dir, force=force)
-                logger.info("Wrote %d continuity chunks to %s", len(bundle.chunks), chunk_dir)
+                try:
+                    bundle = build_markdown_chunks(document, stem=chunk_stem, options=chunk_options, formatter_config={"timezone": timezone, "tool_json": tool_json, "reference_style": reference_style})
+                except NoContinuityTurns as exc:
+                    warning_codes.append("no_continuity_turns")
+                    logger.warning("%s", display_exception(exc))
+                else:
+                    chunk_dir = output_path.parent / f"{chunk_stem}-chunks"
+                    write_chunk_bundle(bundle, chunk_dir, force=force)
+                    logger.info("Wrote %d continuity chunks to %s", len(bundle.chunks), chunk_dir)
 
             schema_report_path = None
             if diagnostics.has_warnings:
@@ -603,7 +613,7 @@ def export_file(
                 status="success_with_warnings" if warning_codes else "success",
                 output_path=output_path,
                 schema_report_path=schema_report_path,
-                warning_count=len(diagnostics.warnings) + unavailable_count,
+                warning_count=len(diagnostics.warnings) + unavailable_count + ("no_continuity_turns" in warning_codes),
                 warning_codes=warning_codes,
                 media_inventory_path=media_inventory_path,
                 elapsed_seconds=time.perf_counter() - start,
@@ -611,7 +621,8 @@ def export_file(
         finally:
             DocumentContext.reset()
     except Exception as exc:
-        logger.error("Error processing %s (%s): %s", input_file, format_name, exc)
+        logger.error(tr("Could not convert {path} ({format}): {error}", path=input_file, format=format_name, error=display_exception(exc)))
+        logger.debug("Conversion diagnostic", exc_info=True)
         return ExportResult(
             input_path=input_path,
             format_name=format_name,
@@ -620,6 +631,7 @@ def export_file(
             warning_codes=warning_codes,
             failure_type=exc.__class__.__name__,
             failure_message=str(exc),
+            localized_failure_message=display_exception(exc),
             elapsed_seconds=time.perf_counter() - start,
         )
 
@@ -872,6 +884,7 @@ def convert_file(source: str, args: argparse.Namespace, chunk_options: ChunkOpti
                 timezone=getattr(args, "timezone", "local"),
                 turn_index=getattr(args, "turn_index", False),
                 tool_json=getattr(args, "tool_json", "readable"),
+                reference_style=getattr(args, "reference_style", "apa"),
                 artifact_destination=package_dir if flat_output else None,
                 media_inventory_dir=destination_dir if flat_output else None,
                 working_directory=getattr(args, "_caller_directory", None),
@@ -914,20 +927,21 @@ def convert_file(source: str, args: argparse.Namespace, chunk_options: ChunkOpti
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description=f"Extract a conversation from JSON or a ZIP-based LogGPT archive (.lgpt or .zip) using chronological processing (v{__version__}).",
+    parser = LocalizedArgumentParser(
+        description=tr("Extract a conversation from JSON or a LogGPT archive (.lgpt or .zip) in chronological order (v{version}).", version=__version__),
         formatter_class=argparse.RawTextHelpFormatter,
         epilog=(
             "Chunk strategy and overlap mode are independent. Choose at most one overlap option and provide its numeric value.\n"
             "If no overlap option is supplied, chunking repeats one complete prior turn. Use --chunk-overlap-turns 0 for no overlap."
         ),
     )
-    parser.add_argument("input_file", nargs="*", help="Conversation JSON/LGPT/ZIP files or glob patterns (quote patterns for internal expansion).")
+    parser.add_argument("input_file", nargs="*", help="ChatGPT/Work, Claude, LogGPT Dots or Hermes Desktop JSON/LGPT/ZIP files or glob patterns (quote patterns for internal expansion).")
     parser.add_argument("--progress-json", action="store_true", help="Emit structured job events to stdout and use managed per-input result folders.")
     parser.add_argument("--managed-output", action="store_true", help="Use safe per-input result folders even for a single file (number collisions unless --force).")
     parser.add_argument("--timezone", default="local", help="Display time zone: local (default), UTC, IANA name such as America/Chicago, or UTC+05:30. Source epochs/UTC filenames are unchanged.")
     parser.add_argument("--turn-index", action="store_true", help="Include a collapsed linked conversation-turn index.")
-    parser.add_argument("--tool-json", choices=["readable", "pretty", "raw"], default="readable", help="Tool JSON display: JSON-shaped decoded strings plus raw original (default), indented escaped JSON, or original escaped JSON. Thoughts/code and source files are unchanged.")
+    parser.add_argument("--tool-json", choices=TOOL_JSON_MODES, default="readable", help="Tool payload display: readable view plus captured payload (default), indented JSON, captured payload only, or none to hide activity in HTML and Markdown.")
+    parser.add_argument("--reference-style", choices=["apa", "compact"], default="apa", help="Reference entries: APA-style with exported bibliographic fields (default), or compact linked titles. Inline citation numbers are unchanged.")
     parser.add_argument("-o", "--output", help="Output path. For batch mode this is the run root directory.")
     parser.add_argument(
         "-f",
@@ -956,28 +970,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--artifact-dir", help="Artifact directory (default: OUTPUT_DIR/<conversation-stem>).")
     parser.add_argument("--emit-tsv", action="store_true", help="Convert embedded HTML tables to TSV artifacts.")
-    parser.add_argument("--chunk", action="store_true", help="Write upload-safe Markdown continuity chunks.")
+    parser.add_argument("--chunk", action="store_true", help="Write conversation-only Markdown continuity chunks by default.")
+    parser.add_argument("--chunk-content", choices=["conversation", "transcript"], help="Use clean conversation turns (default) or legacy full-detail transcript turns.")
+    parser.add_argument("--chunk-include", choices=CHUNK_INCLUDES, action="append", help="Add a detail to conversation chunks; repeat this option to add more than one.")
     parser.add_argument(
         "--chunk-strategy",
         choices=["hybrid", "turn", "heading", "paragraph", "fixed"],
-        default="hybrid",
         help="Select chunk boundaries independently of overlap (requires --chunk; default: hybrid).",
     )
     parser.add_argument(
         "--chunk-max-bytes",
         metavar="BYTES",
         type=int,
-        default=512 * 1024,
         help="Maximum final chunk size including headers and overlap (requires --chunk; default: 524288).",
     )
     parser.add_argument("--chunk-max-lines", metavar="LINES", type=int, help="Optional line limit per final chunk (requires --chunk).")
     parser.add_argument("--chunk-max-tokens", metavar="TOKENS", type=int, help="Optional token limit per final chunk (requires --chunk).")
-    parser.add_argument("--chunk-token-encoding", metavar="ENCODING", default="o200k_base", help="Tokenizer encoding for --chunk-max-tokens (default: o200k_base).")
+    parser.add_argument("--chunk-token-encoding", metavar="ENCODING", help="Tokenizer encoding for --chunk-max-tokens (default: o200k_base).")
     parser.add_argument(
         "--chunk-upload-batch-size",
         metavar="FILES",
         type=int,
-        default=10,
         help="Conversation chunks per upload batch in generated context-move instructions (requires --chunk; default: 10).",
     )
     overlap_group = parser.add_mutually_exclusive_group()
@@ -985,21 +998,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--chunk-overlap-turns",
         metavar="N",
         type=int,
-        help="Repeat N complete prior turns. N is required when this option is used; use 0 for no overlap.",
+        help=tr("Repeat N complete prior turns. N is required when this option is used; use 0 for no overlap."),
     )
     overlap_group.add_argument(
         "--chunk-overlap-lines",
         metavar="N",
         type=int,
-        default=0,
-        help="Repeat up to N prior lines. N is required when this option is used.",
+        help=tr("Repeat up to N prior lines. N is required when this option is used."),
     )
     overlap_group.add_argument(
         "--chunk-overlap-bytes",
         metavar="BYTES",
         type=int,
-        default=0,
-        help="Repeat up to BYTES of prior content. BYTES is required when this option is used.",
+        help=tr("Repeat up to BYTES of prior content. BYTES is required when this option is used."),
     )
     parser.add_argument(
         "--schema-warning-detail",
@@ -1020,7 +1031,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--gh-repo",
         default=_DEFAULT_GH_REPO,
-        help=f"GitHub repository for automatic schema issue filing (default: {_DEFAULT_GH_REPO}).",
+        help=tr("GitHub repository for automatic schema issue filing (default: {repo}).", repo=_DEFAULT_GH_REPO),
     )
     parser.add_argument("--jekyll-turn-id", help="Assistant turn ID to export when using --format jekyll.")
     parser.add_argument("--jekyll-base-slug", help="Base slug used for generated filenames when using --format jekyll.")
@@ -1077,10 +1088,14 @@ def _apply_launcher_directory(args: argparse.Namespace, directory: str | None) -
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    if not args.chunk and any(value is not None for key, value in vars(args).items() if key.startswith("chunk_")):
+        parser.error("Chunk options require --chunk.")
+    if args.chunk and args.format not in {"markdown", "both"}:
+        parser.error("Continuity chunks require Markdown or both output formats.")
     try:
         _apply_launcher_directory(args, os.environ.get("EXTRACT_CHAT_CALLER_DIRECTORY"))
     except ValueError as error:
-        parser.error(str(error))
+        parser.error(display_exception(error))
 
     if args.batch_dir and args.input_file:
         parser.error("--batch-dir cannot be combined with positional input files")
@@ -1109,29 +1124,36 @@ def main() -> None:
 
     # Import at the orchestration boundary: jobs reuses this module's legacy
     # conversion function without duplicating its render/artifact behavior.
-    from extract_chat.jobs import ConversionOptions, resolve_inputs, run_jobs
+    from extract_chat.jobs import ConversionOptions, ResultOverwriteError, resolve_inputs, run_jobs
 
     try:
         sources = resolve_inputs(args.input_file)
     except ValueError as error:
-        parser.error(str(error))
+        parser.error(display_exception(error))
 
     chunk_options = None
     if args.chunk:
+        defaults = ChunkOptions()
         overlap_turns = args.chunk_overlap_turns
         if overlap_turns is None:
-            overlap_turns = 0 if (args.chunk_overlap_lines or args.chunk_overlap_bytes) else 1
+            overlap_turns = 0 if args.chunk_overlap_lines is not None or args.chunk_overlap_bytes is not None else defaults.overlap_turns
         chunk_options = ChunkOptions(
-            strategy=args.chunk_strategy,
-            max_bytes=args.chunk_max_bytes,
+            strategy=args.chunk_strategy or defaults.strategy,
+            max_bytes=defaults.max_bytes if args.chunk_max_bytes is None else args.chunk_max_bytes,
             max_lines=args.chunk_max_lines,
             max_tokens=args.chunk_max_tokens,
-            token_encoding=args.chunk_token_encoding,
+            token_encoding=args.chunk_token_encoding or defaults.token_encoding,
             overlap_turns=overlap_turns,
-            overlap_lines=args.chunk_overlap_lines,
-            overlap_bytes=args.chunk_overlap_bytes,
-            upload_batch_size=args.chunk_upload_batch_size,
+            overlap_lines=args.chunk_overlap_lines or 0,
+            overlap_bytes=args.chunk_overlap_bytes or 0,
+            upload_batch_size=defaults.upload_batch_size if args.chunk_upload_batch_size is None else args.chunk_upload_batch_size,
+            content=args.chunk_content or defaults.content,
+            include=frozenset(args.chunk_include or []),
         )
+        try:
+            chunk_options.validate()
+        except ChunkingError as error:
+            parser.error(display_exception(error))
 
     if len(sources) > 1 or args.progress_json or args.managed_output:
         if args.output or args.artifact_dir:
@@ -1144,16 +1166,20 @@ def main() -> None:
             verbose=args.verbose, schema_warning_detail=args.schema_warning_detail, chunk_options=chunk_options,
             timezone=args.timezone, turn_index=args.turn_index,
             tool_json=args.tool_json,
+            reference_style=args.reference_style,
         )
         def events(event: dict[str, Any]) -> None:
             if args.progress_json:
                 print(json.dumps(event), flush=True)
             elif event.get("event") == "finished":
-                logger.info("%s: %s%s", event["input"], event["status"], f": {event['error']}" if event.get("error") else "")
+                detail = event.get("localized_error") or event.get("error")
+                logger.info("%s: %s%s", event["input"], tr(event["status"]), f": {detail}" if detail else "")
         try:
             records = run_jobs(sources, options, events)
+        except ResultOverwriteError as error:
+            parser.exit(2, f"{parser.prog}: {tr('error:')} {display_exception(error)}\n")
         except ValueError as error:
-            parser.error(str(error))
+            parser.error(display_exception(error))
         if any(item["status"] == "cancelled" for item in records):
             sys.exit(130)
         if any(item["status"] == "failed" for item in records):
@@ -1163,16 +1189,21 @@ def main() -> None:
     args.input_file = str(sources[0])
 
 
-    if Path(args.input_file).suffix.lower() in ARCHIVE_SUFFIXES:
-        archive_path = Path(args.input_file).expanduser()
-        with tempfile.TemporaryDirectory(prefix="extract-chat-") as temp_dir:
-            extracted = extract_archive(archive_path, Path(temp_dir))
-            default_output_dir = (
-                archive_path.parent / extracted.json_path.stem if not args.output_dir and not args.output else None
-            )
-            results = convert_file(str(extracted.json_path), args, chunk_options, default_output_dir=default_output_dir)
-    else:
-        results = convert_file(args.input_file, args, chunk_options)
+    try:
+        if Path(args.input_file).suffix.lower() in ARCHIVE_SUFFIXES:
+            archive_path = Path(args.input_file).expanduser()
+            with tempfile.TemporaryDirectory(prefix="extract-chat-") as temp_dir:
+                extracted = extract_archive(archive_path, Path(temp_dir))
+                default_output_dir = (
+                    archive_path.parent / extracted.json_path.stem if not args.output_dir and not args.output else None
+                )
+                results = convert_file(str(extracted.json_path), args, chunk_options, default_output_dir=default_output_dir)
+        else:
+            results = convert_file(args.input_file, args, chunk_options)
+    except (ArchiveError, BadZipFile, OSError, ValueError) as error:
+        logger.error("%s", display_exception(error))
+        logger.debug("Conversion diagnostic", exc_info=True)
+        sys.exit(1)
     if any(result.status == "failed" for result in results):
         sys.exit(1)
 

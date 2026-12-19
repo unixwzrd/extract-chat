@@ -17,8 +17,7 @@ def test_app_and_inherited_engine_keep_their_sandbox_entitlements() -> None:
     assert app["com.apple.security.files.user-selected.read-write"] is True
     assert app["com.apple.security.files.user-selected.executable"] is True
     assert app["com.apple.security.files.downloads.read-write"] is True
-    assert app["com.apple.security.temporary-exception.files.home-relative-path.read-write"] == ["/Documents/"]
-    assert "com.apple.security.temporary-exception.files.absolute-path.read-write" not in app
+    assert not any(key.startswith("com.apple.security.temporary-exception.files.") for key in app)
     assert "com.apple.security.inherit" not in app
 
 
@@ -39,9 +38,9 @@ def test_only_the_existing_engine_is_built_and_embedded() -> None:
 
 def test_cli_installer_is_in_the_command_group_without_requiring_input_files() -> None:
     view = (ROOT / "macos/ExtractChatApp/Sources/ExtractChatApp/ExportView.swift").read_text(encoding="utf-8")
-    group = view.split('Text("Equivalent command(s)")', 1)[1].split("Text(model.commands)", 1)[0]
-    assert 'Button("Install CLI…", action: model.installCLI).disabled(model.isRunning)' in group
-    assert 'Button("Copy", action: model.copyCommands)' in group
+    group = view.split('"Equivalent command(s)"', 1)[1].split("Text(model.commands)", 1)[0]
+    assert 'action: model.installCLI).disabled(model.isRunning)' in group
+    assert 'action: model.copyCommands' in group
 
 
 def test_runtime_builder_rejects_removed_companion_mode() -> None:
@@ -81,7 +80,7 @@ def test_native_locations_do_not_force_a_custom_startup_or_install_picker() -> N
     sources = ROOT / "macos/ExtractChatApp/Sources/ExtractChatApp"
     entry = (sources / "ExtractChatApp.swift").read_text(encoding="utf-8")
     assert "offerWorkingFolderSetup" not in entry
-    assert 'withTitle: "Authorize Working Folders…"' in entry
+    assert 'withTitle: AppLanguage.text("Authorize Working Folders…")' in entry
     model = (sources / "ExportModel.swift").read_text(encoding="utf-8")
     assert "offerWorkingFolderSetup" not in model
     assert "try permissions.authorizeFolders()" in model

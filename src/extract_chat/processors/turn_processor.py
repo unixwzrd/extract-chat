@@ -11,6 +11,7 @@ from extract_chat.progress import report
 from extract_chat.processors.conversation_grouping import group_assistant_updates
 from extract_chat.processors.native_activity import attach_native_activity, context_citations, image_generation_info, native_activity_metadata, pair_native_tools, reasoning_text
 from extract_chat.processors.reference_processing.citation_processor import CitationProcessor
+from extract_chat.processors.reference_processing.native_markers import image_search_entries
 from extract_chat.schemas.render_models import (
     MediaItem,
     RenderDocument,
@@ -58,6 +59,7 @@ class TurnProcessorV2:
             create_time=getattr(conversation, "create_time", None),
             update_time=getattr(conversation, "update_time", None),
             default_model_slug=getattr(conversation, "default_model_slug", None),
+            conversation_origin=getattr(conversation, "conversation_origin", None) or "chat",
         )
 
         activities: list[tuple[ToolActivityItem, list[MediaItem]]] = []
@@ -210,6 +212,25 @@ class TurnProcessorV2:
         content = getattr(message, "content", None)
         metadata = self._metadata(message)
         text = self._extract_text_content(content)
+        cached_image_references = []
+        for reference in metadata.get("content_references") or []:
+            if not isinstance(reference, dict) or reference.get("type") != "image_group" or reference.get("invalid"):
+                continue
+            cached_images = []
+            images = reference.get("images")
+            for item in images if isinstance(images, list) else []:
+                result = item.get("image_result") if isinstance(item, dict) else None
+                if isinstance(result, dict):
+                    cached_images.append({"image_result": {
+                        key: result[key] for key in ("title", "url", "original_content_url", "content_url", "thumbnail_url")
+                        if key in result
+                    }})
+                else:
+                    cached_images.append({"image_result": None})
+            cached_image_references.append({
+                "type": "image_group", "images": cached_images,
+                "async_thumbnail_group": reference.get("async_thumbnail_group") is True,
+            })
         turn = RenderTurn(
             role=role,
             turn_id=turn_id,
@@ -226,6 +247,14 @@ class TurnProcessorV2:
                 "channel": getattr(message, "channel", None),
                 "exchange_id": metadata.get("turn_exchange_id") or metadata.get("working_turn_id"),
                 "context_citations": context_citations(metadata),
+                "cached_image_references": cached_image_references,
+                # Native ChatGPT uploads may only have attachments[].id. A later
+                # citation can be the manifest's turn, not the original upload.
+                "upload_ids": [
+                    entry["id"] for entry in (metadata.get("attachments") or [])
+                    if isinstance(entry, dict) and isinstance(entry.get("id"), str)
+                    and entry["id"].startswith(("file-", "file_", "CalpicoFile_"))
+                ] if role == "user" and isinstance(metadata.get("attachments"), list) else [],
             },
             media_items=self._extract_media_items(message, turn_id),
         )
@@ -294,6 +323,7 @@ class TurnProcessorV2:
             metadata={
                 "role": role,
                 "source": metadata.get("source"),
+                **({"claude_offset": metadata["claude_offset"]} if "claude_offset" in metadata else {}),
                 "model_slug": metadata.get("model_slug"),
                 "recipient": getattr(message, "recipient", None),
                 "request_id": metadata.get("request_id"),
@@ -353,6 +383,14 @@ class TurnProcessorV2:
             payloads.append(parts)
 
         items: list[MediaItem] = []
+        if isinstance(metadata, dict) and getattr(getattr(message, "author", None), "role", None) == "assistant":
+            for ref in metadata.get("content_references") or []:
+                if isinstance(ref, dict) and ref.get("type") == "image_group":
+                    items.extend(
+                        MediaItem(kind="Image search result", label=title, url=image, turn_id=turn_id,
+                                  metadata={"preview_in_content": True})
+                        for title, _, image in image_search_entries(ref) if image
+                    )
         seen: set[tuple[str, str]] = set()
         for payload in payloads:
             for candidate in self._iter_media_candidates(payload):
@@ -376,6 +414,8 @@ class TurnProcessorV2:
                                 "canonical_id": self._canonical_media_id(candidate.get("file_id")) or self._canonical_media_id(value),
                                 "origin": "uploaded" if getattr(getattr(message, "author", None), "role", None) == "user" else "generated",
                                 "title": candidate.get("title"),
+                                **({"artifact_filename": candidate.get("name") or candidate.get("filename")}
+                                   if candidate.get("name") or candidate.get("filename") else {}),
                                 "artifact_type": candidate.get("type"),
                                 "image_generation": candidate.get("image_generation"),
                             },
@@ -400,14 +440,16 @@ class TurnProcessorV2:
             return text[len("file-service://") :]
         if text.startswith("sediment://"):
             return text[len("sediment://") :]
-        if text.startswith(("file-", "file_", "CalpicoFile_")):
+        if text.startswith(("file-", "file_", "CalpicoFile_", "claude:")):
             return text
         return None
 
     def _iter_media_candidates(self, value: Any) -> list[dict[str, Any]]:
         candidates: list[dict[str, Any]] = []
         if isinstance(value, dict):
-            if value.get("type") == "conversation_context_citation":
+            # Image search results are handled explicitly; don't repeat proxy
+            # thumbnails and source URLs as unrelated artifact entries.
+            if value.get("type") in ("conversation_context_citation", "image_group"):
                 return []
             media_keys = (
                 "url",

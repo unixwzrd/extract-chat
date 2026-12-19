@@ -1,6 +1,7 @@
 """Source formats meet at one normalization boundary, including ZIP and continuity output."""
 
 import json
+import re
 import zipfile
 from copy import deepcopy
 from pathlib import Path
@@ -115,7 +116,10 @@ def test_unknown_formats_require_their_own_adapter() -> None:
 
 
 @pytest.mark.parametrize("extension", ["json", "zip", "lgpt"])
-def test_dots_cli_renders_both_formats_and_continuity_bundle(dot_export: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str) -> None:
+@pytest.mark.parametrize("attachment_only", [False, True])
+def test_dots_cli_renders_both_formats_and_continuity_bundle(dot_export: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str, attachment_only: bool) -> None:
+    if attachment_only:
+        dot_export["messages"][0]["content"]["text"] = None
     source = tmp_path / f"conversation.{extension}"
     if extension != "json":
         manifest = {"format_version": 2, "artifacts": [{"canonical_id": "CalpicoFile_sample", "relative_path": "fixture/artifacts/generated/note.md", "saved_filename": "note.md", "origin": "generated", "download_status": "downloaded"}]}
@@ -135,16 +139,23 @@ def test_dots_cli_renders_both_formats_and_continuity_bundle(dot_export: dict, t
     html_files = list(destination.glob("*.html"))
     assert len(html_files) == 1
     html = html_files[0].read_text(encoding="utf-8")
+    assert '<strong class="reading-model">Dots</strong>' in html
     for text in (markdown, html):
         assert "Please preserve this fixture question." in text
-        assert "Here is the fixture answer." in text
+        assert ("Here is the fixture answer." in text) != attachment_only
         assert "Linked Dot task" in text
-    assert markdown.index("Please preserve") < markdown.index("Here is")
+    assert markdown.index("Please preserve") < markdown.index("Linked Dot task")
     assert list(destination.glob("*-chunks/context-move-instructions.md"))
     assert list(destination.glob("*-chunks/chunk-manifest.json"))
+    chunk = next(destination.glob("*-chunks/*-part-*.md")).read_text(encoding="utf-8")
+    assert "Please preserve this fixture question." in chunk
+    assert ("Here is the fixture answer." in chunk) != attachment_only and "Linked Dot task" in chunk
+    assert "note.md" in chunk and "**Turn:**" not in chunk
+    assert "https://chatgpt.com/backend-api/" not in chunk
     assert not list(destination.glob("*-schema-exception-report.json"))
     if extension != "json":
         assert "note.md" in markdown
+        assert re.search(r"\(<?\.\./[^\n)]*note\.md", chunk)
         assert any(path.read_text(encoding="utf-8") == "# Local fixture artifact\n" for path in destination.rglob("note.md"))
         assert "](https://chatgpt.com/backend-api/messaging" not in markdown, "Artifact download links must resolve locally; provenance URLs may remain as metadata"
     assert source.read_bytes() == original

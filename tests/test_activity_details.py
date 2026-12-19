@@ -5,11 +5,12 @@ import json
 
 import pytest
 
+from extract_chat.chunking import ChunkOptions, build_markdown_chunks
 from extract_chat.formatters.activity_details import _numbered_lines, _readable_json, _unescape_heredoc_quotes, render_activity_details, render_json_payload
 from extract_chat.formatters.html_formatter import HTMLFormatter
 from extract_chat.formatters.markdown_formatter import MarkdownFormatter
 from extract_chat.css_manager import get_default_css_content
-from extract_chat.schemas.render_models import RenderDocument, RenderTurn, ToolActivityItem
+from extract_chat.schemas.render_models import MediaItem, RenderDocument, RenderTurn, ToolActivityItem
 
 
 def test_default_code_css_preserves_lines_and_scrolls_without_changing_text() -> None:
@@ -128,6 +129,42 @@ def test_readable_mode_decodes_returned_file_content_as_well_as_arguments() -> N
         assert "Readable JSON (decoded strings) + Raw JSON" in readable
         assert "<summary>Raw JSON</summary>" in readable
         assert "Formatted JSON (escaped)" in formatter({"tool_json": "pretty"}).format_document(document)
+
+
+def test_none_mode_keeps_visible_code_media_and_orphan_artifacts() -> None:
+    tool = ToolActivityItem(category="tool_call", title="Hidden call", content='{"internal_payload": true}',
+                            metadata={"presentation": "native"})
+    result = ToolActivityItem(category="tool_output", title="Hidden result", content="Internal result")
+    reasoning = ToolActivityItem(category="reasoning", title="Hidden reasoning", content="Internal reasoning")
+    image = MediaItem(kind="asset_pointer", label="Preview", url="artifacts/generated/preview.png", metadata={
+        "local_path": "artifacts/generated/preview.png", "image_generation": {
+            "prompt": "Internal image prompt", "parameters": {"internal_image_seed": 123},
+        },
+    })
+    file = MediaItem(kind="attachment", label="Standalone artifact", url="artifacts/generated/report.pdf",
+                     metadata={"local_path": "artifacts/generated/report.pdf"})
+    contents = 'Visible answer\n\n```json\n{"visible_example": true}\n```\n\n<box>Visible widget</box>'
+    doc = RenderDocument(turns=[
+        RenderTurn(role="assistant", turn_id="hidden-only", metadata={"activity_only": True}, tools_used=[reasoning]),
+        RenderTurn(role="assistant", turn_id="with-file", metadata={"activity_only": True}, tools_used=[result], media_items=[file]),
+        RenderTurn(role="assistant", turn_id="visible", content=contents, tools_used=[tool, result, reasoning], media_items=[image]),
+    ])
+    original = doc.model_dump()
+    for formatter in [HTMLFormatter, MarkdownFormatter]:
+        output = formatter({"tool_json": "none", "turn_index": True}).format_document(doc)
+        for hidden in ("internal_payload", "Internal result", "Internal reasoning", "Hidden call", "hidden-only",
+                       "Tool JSON", "Raw JSON", "Generation parameters", "Internal image prompt", "Widget source", "Exported activity"):
+            assert hidden not in output
+        for kept in ("Visible answer", "visible_example", "Visible widget", "widget-box",
+                     "artifacts/generated/preview.png", "artifacts/generated/report.pdf", "Conversation index"):
+            assert kept in output
+        assert ("<img " if formatter is HTMLFormatter else "![Preview](") in output
+    assert doc.model_dump() == original
+    config = {"tool_json": "none"}
+    for options in (ChunkOptions(include=frozenset({"tools"})), ChunkOptions(content="transcript")):
+        assert build_markdown_chunks(doc, stem="test", options=options, formatter_config=config) == build_markdown_chunks(
+            doc, stem="test", options=options, formatter_config={"tool_json": "readable"}
+        )
 
 
 def test_human_json_keeps_boundaries_and_unescapes_only_string_values() -> None:

@@ -1,0 +1,343 @@
+msgid ""
+msgstr "Project-Id-Version: extract-chat\nLanguage: zh-Hans\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgid "usage:"
+msgstr "用法："
+
+msgid "error:"
+msgstr "错误："
+
+msgid "positional arguments"
+msgstr "位置参数"
+
+msgid "options"
+msgstr "选项"
+
+msgid "show this help message and exit"
+msgstr "显示此帮助并退出"
+
+#, python-brace-format
+msgid "Extract a conversation from JSON or a LogGPT archive (.lgpt or .zip) in chronological order (v{version})."
+msgstr "按时间顺序从 JSON 或 LogGPT 归档文件（.lgpt 或 .zip）中提取对话（v{version}）。"
+
+msgid "Chunk strategy and overlap mode are independent. Choose at most one overlap option and provide its numeric value.\nIf no overlap option is supplied, chunking repeats one complete prior turn. Use --chunk-overlap-turns 0 for no overlap."
+msgstr "分段策略与重叠模式相互独立。最多选择一个重叠选项，并提供数值。\n默认重复前一个完整轮次。使用 --chunk-overlap-turns 0 关闭重叠。"
+
+msgid "ChatGPT/Work, Claude, LogGPT Dots or Hermes Desktop JSON/LGPT/ZIP files or glob patterns (quote patterns for internal expansion)."
+msgstr "ChatGPT／Work、Claude、LogGPT Dots 或 Hermes Desktop 的 JSON、LGPT 或 ZIP 文件，或 glob 模式（使用引号包住模式）。"
+
+msgid "Emit structured job events to stdout and use managed per-input result folders."
+msgstr "向标准输出写入结构化任务事件，并为每个输入使用受管理的结果文件夹。"
+
+msgid "Use safe per-input result folders even for a single file (number collisions unless --force)."
+msgstr "即使只有一个文件，也使用安全的独立结果文件夹（除非指定 --force，否则重名时添加编号）。"
+
+msgid "Display time zone: local (default), UTC, IANA name such as America/Chicago, or UTC+05:30. Source epochs/UTC filenames are unchanged."
+msgstr "显示时区：本地（默认）、UTC、IANA 名称或 UTC+05:30 等偏移量。源时间戳和 UTC 文件名不变。"
+
+msgid "Include a collapsed linked conversation-turn index."
+msgstr "包含可折叠的对话轮次链接索引。"
+
+msgid "Tool payload display: readable view plus captured payload (default), indented JSON, captured payload only, or none to hide activity in HTML and Markdown."
+msgstr "工具载荷显示：可读视图加已捕获载荷（默认）、缩进 JSON、仅显示已捕获载荷，或使用 none 隐藏 HTML 和 Markdown 中的活动。"
+
+msgid "Reference entries: APA-style with exported bibliographic fields (default), or compact linked titles. Inline citation numbers are unchanged."
+msgstr "参考文献条目：使用导出的书目信息按 APA 格式显示（默认），或仅显示带链接的标题。内联引用编号不变。"
+
+msgid "Output path. For batch mode this is the run root directory."
+msgstr "输出路径。批处理模式下为该次运行的根目录。"
+
+msgid "Output format (default: markdown)"
+msgstr "输出格式（默认：markdown）"
+
+msgid "Path to a custom CSS file for HTML output."
+msgstr "用于 HTML 输出的自定义 CSS 文件路径。"
+
+msgid "Enable verbose debug output."
+msgstr "启用详细调试输出。"
+
+msgid "Show program version and exit."
+msgstr "显示程序版本并退出。"
+
+msgid "Optional path to write logs to a file."
+msgstr "可选的日志文件路径。"
+
+msgid "Force overwrite existing files."
+msgstr "强制覆盖现有文件。"
+
+msgid "Destination directory. Archive input defaults to a sibling directory matching its conversation stem; generated names include UTC start and update dates."
+msgstr "目标目录。对于归档输入，默认使用同级的对话同名目录。生成的名称包含 UTC 开始与更新日期。"
+
+msgid "Artifact directory (default: OUTPUT_DIR/<conversation-stem>)."
+msgstr "附属文件目录（默认：OUTPUT_DIR/<conversation-stem>）。"
+
+msgid "Convert embedded HTML tables to TSV artifacts."
+msgstr "将嵌入的 HTML 表格转换为 TSV 文件。"
+
+msgid "Write conversation-only Markdown continuity chunks by default."
+msgstr "默认写入仅含对话的 Markdown 延续分段。"
+
+msgid "Use clean conversation turns (default) or legacy full-detail transcript turns."
+msgstr "使用精简的对话轮次（默认），或旧版完整记录的轮次。"
+
+msgid "Add a detail to conversation chunks; repeat this option to add more than one."
+msgstr "向对话分段添加一种详情；重复此选项可添加多种。"
+
+msgid "Select chunk boundaries independently of overlap (requires --chunk; default: hybrid)."
+msgstr "独立于重叠设置选择分段边界（需要 --chunk；默认：hybrid）。"
+
+msgid "Maximum final chunk size including headers and overlap (requires --chunk; default: 524288)."
+msgstr "包含标题和重叠内容的最终分段大小上限（需要 --chunk；默认：524288）。"
+
+msgid "Optional line limit per final chunk (requires --chunk)."
+msgstr "每个最终分段的可选行数上限（需要 --chunk）。"
+
+msgid "Optional token limit per final chunk (requires --chunk)."
+msgstr "每个最终分段的可选令牌数上限（需要 --chunk）。"
+
+msgid "Tokenizer encoding for --chunk-max-tokens (default: o200k_base)."
+msgstr "--chunk-max-tokens 的令牌编码（默认：o200k_base）。"
+
+msgid "Conversation chunks per upload batch in generated context-move instructions (requires --chunk; default: 10)."
+msgstr "生成的上下文迁移说明中每批上传的分段数（需要 --chunk；默认：10）。"
+
+msgid "Repeat N complete prior turns. N is required when this option is used; use 0 for no overlap."
+msgstr "重复前 N 个完整轮次。必须提供 N；0 表示无重叠。"
+
+msgid "Repeat up to N prior lines. N is required when this option is used."
+msgstr "最多重复前 N 行。必须提供 N。"
+
+msgid "Repeat up to BYTES of prior content. BYTES is required when this option is used."
+msgstr "最多重复前 BYTES 字节的内容。必须提供 BYTES。"
+
+msgid "Show a schema drift summary only, or every warning entry (default: summary)."
+msgstr "仅显示架构变化摘要，或显示所有警告条目（默认：summary）。"
+
+msgid "Write a media inventory JSON file under a conversation-named subdirectory next to the output."
+msgstr "在输出旁以对话命名的子目录中写入媒体清单 JSON。"
+
+msgid "Use `gh` to file schema-drift issues automatically when warnings occur, with duplicate detection."
+msgstr "出现警告时使用 `gh` 自动提交架构变化问题，并检查重复项。"
+
+#, python-brace-format
+msgid "GitHub repository for automatic schema issue filing (default: {repo})."
+msgstr "自动提交架构问题的 GitHub 仓库（默认：{repo}）。"
+
+msgid "Assistant turn ID to export when using --format jekyll."
+msgstr "使用 --format jekyll 时要导出的助手轮次 ID。"
+
+msgid "Base slug used for generated filenames when using --format jekyll."
+msgstr "使用 --format jekyll 时生成文件名的基础 slug。"
+
+msgid "Layout value to include in generated front matter for Jekyll output (default: page)"
+msgstr "Jekyll 输出的前置元数据中使用的布局值（默认：page）"
+
+msgid "Title to use for the references page when exporting to Jekyll."
+msgstr "导出为 Jekyll 时参考文献页面的标题。"
+
+msgid "Directory of JSON files to batch-process into markdown/html validation outputs."
+msgstr "包含 JSON 文件的目录，用于批量生成 Markdown／HTML 验证输出。"
+
+msgid "Formats to generate in batch mode (default: both)."
+msgstr "批处理模式下生成的格式（默认：both）。"
+
+msgid "Chunk options require --chunk."
+msgstr "分段选项需要 --chunk。"
+
+msgid "--chunk-include cannot be used with --chunk-content transcript."
+msgstr "--chunk-include 不能与 --chunk-content transcript 一起使用。"
+
+msgid "Continuity chunks require Markdown or both output formats."
+msgstr "延续分段需要 Markdown 或两种输出格式。"
+
+msgid "input_file is required unless --batch-dir is provided"
+msgstr "未指定 --batch-dir 时必须提供 input_file。"
+
+#, python-brace-format
+msgid "Input or pattern has no matches: {path}"
+msgstr "输入或模式没有匹配项：{path}"
+
+#, python-brace-format
+msgid "Unsupported input (expected JSON, LGPT or ZIP): {path}"
+msgstr "不支持的输入（需要 JSON、LGPT 或 ZIP）：{path}"
+
+#, python-brace-format
+msgid "Permission denied: {path}"
+msgstr "权限被拒绝：{path}"
+
+#, python-brace-format
+msgid "File not found: {path}"
+msgstr "找不到文件：{path}"
+
+#, python-brace-format
+msgid "Invalid JSON at line {line}, column {column}."
+msgstr "无效 JSON，位于第 {line} 行、第 {column} 列。"
+
+msgid "The archive is not a readable ZIP or LGPT file."
+msgstr "该归档不是可读取的 ZIP 或 LGPT 文件。"
+
+#, python-brace-format
+msgid "Unsafe ZIP member: {path}"
+msgstr "不安全的 ZIP 条目：{path}"
+
+#, python-brace-format
+msgid "ZIP symlinks are not supported: {path}"
+msgstr "不支持 ZIP 中的符号链接：{path}"
+
+#, python-brace-format
+msgid "Duplicate ZIP destination: {path}"
+msgstr "ZIP 目标位置重复：{path}"
+
+#, python-brace-format
+msgid "Case-colliding ZIP directory: {path}"
+msgstr "ZIP 目录存在大小写冲突：{path}"
+
+#, python-brace-format
+msgid "Expected one conversation JSON in {path}; found {count}"
+msgstr "{path} 中应有一个对话 JSON 文件，实际找到 {count} 个。"
+
+msgid "Unsupported or ambiguous conversation JSON; expected ChatGPT/Work, Claude, LogGPT Dots, or Hermes Desktop."
+msgstr "不支持或无法确定的对话 JSON；需要 ChatGPT／Work、Claude、LogGPT Dots 或 Hermes Desktop 导出。"
+
+#, python-brace-format
+msgid "Refusing to replace an unmanaged output: {path}"
+msgstr "拒绝替换不受管理的输出：{path}"
+
+#, python-brace-format
+msgid "Refusing to replace a folder without an Extract Chat result marker: {path}"
+msgstr "拒绝替换没有 Extract Chat 结果标记的文件夹：{path}"
+
+#, python-brace-format
+msgid "Refusing to replace a result with an unrecognized result marker: {path}"
+msgstr "拒绝替换结果标记无法识别的文件夹：{path}"
+
+#, python-brace-format
+msgid "Refusing to replace a result with unrecognized or additional files: {path}\n{details}"
+msgstr "拒绝替换含有无法识别或额外文件的结果：{path}\n{details}"
+
+msgid "Conversion failed"
+msgstr "转换失败"
+
+#, python-brace-format
+msgid "Could not convert {path} ({format}): {error}"
+msgstr "无法转换 {path}（{format}）：{error}"
+
+msgid "completed"
+msgstr "已完成"
+
+msgid "failed"
+msgstr "失败"
+
+msgid "cancelled"
+msgstr "已取消"
+
+#, python-brace-format
+msgid "Unrecognized arguments: {value}"
+msgstr "无法识别的参数：{value}"
+
+#, python-brace-format
+msgid "Required arguments: {value}"
+msgstr "必需参数：{value}"
+
+#, python-brace-format
+msgid "Schema drift was detected. Export continued with fallback handling where possible. Warning codes: {codes}. Please open a GitHub issue and attach the generated schema exception report plus a redacted sample JSON when possible. Issue link: {url}"
+msgstr "检测到架构变化，已在可能的情况下继续导出。警告代码：{codes}。请提交问题，并尽可能附上报告和已脱敏的 JSON 样例：{url}"
+
+msgid "--batch-dir cannot be combined with positional input files"
+msgstr "--batch-dir 不能与位置输入文件一起使用。"
+
+msgid "Managed multi-file jobs use --output-dir, not --output or --artifact-dir"
+msgstr "受管理的任务使用 --output-dir，而不是 --output 或 --artifact-dir。"
+
+msgid "Automatic GitHub filing and --log-file remain single-file/validation workflows"
+msgstr "自动提交 GitHub 问题和 --log-file 仅适用于单文件或验证操作。"
+
+msgid "A single turn exceeds the selected limits with --chunk-strategy turn"
+msgstr "使用 --chunk-strategy turn 时，某个轮次超出所选限制。"
+
+msgid "The selected line/token limits cannot fit any content"
+msgstr "所选行数或令牌数限制无法容纳任何内容。"
+
+msgid "Overlap values cannot be negative"
+msgstr "重叠值不得为负数。"
+
+msgid "Choose only one overlap mode: turns, lines, or bytes"
+msgstr "只能选择一种重叠模式：轮次、行数或字节数。"
+
+msgid "upload_batch_size must be positive"
+msgstr "upload_batch_size 必须为正数。"
+
+msgid "No visible conversation turns; the transcript was saved without continuity chunks."
+msgstr "没有可见的对话轮次；已保存记录，未生成延续分段。"
+
+msgid "turn"
+msgstr "轮对话"
+
+msgid "turns"
+msgstr "轮对话"
+
+msgid "Jump to content"
+msgstr "跳转到内容"
+
+msgid "Illustration"
+msgstr "插图"
+
+msgid "Chart"
+msgstr "图表"
+
+msgid "Interactive chart"
+msgstr "交互式图表"
+
+msgid "Quadratic explorer"
+msgstr "二次方程探索器"
+
+msgid "Table"
+msgstr "表格"
+
+msgid "Writing"
+msgstr "写作"
+
+msgid "Code"
+msgstr "代码"
+
+msgid "Video"
+msgstr "视频"
+
+msgid "Audio"
+msgstr "音频"
+
+msgid "Images"
+msgstr "图片"
+
+msgid "View table"
+msgstr "查看表格"
+
+msgid "Open PDF in new tab"
+msgstr "在新标签页中打开 PDF"
+
+msgid "Zoom out"
+msgstr "缩小"
+
+msgid "Fit"
+msgstr "适合窗口"
+
+msgid "Zoom in"
+msgstr "放大"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "File"
+msgstr "文件"
+
+msgid "File details"
+msgstr "文件详情"
+
+msgid "Uploaded files"
+msgstr "已上传的文件"
+
+msgid "Artifacts"
+msgstr "生成的文件"
+
+msgid "Showing the first {shown} of {total} rows. Download the file for all rows."
+msgstr "共 {total} 行，显示前 {shown} 行。下载文件可查看所有行。"

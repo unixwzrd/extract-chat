@@ -11,6 +11,8 @@ from typing import Any, Dict, Optional
 
 import ftfy
 from extract_chat.display_time import display_timestamp, resolve_timezone
+from extract_chat.formatters.activity_details import TOOL_JSON_MODES
+from extract_chat.schemas.render_models import RenderDocument, RenderTurn
 
 
 # Note: Avoid importing Conversation here to keep formatter base decoupled
@@ -31,8 +33,18 @@ class BaseFormatter(ABC):
         """
         self.config = config or {}
         resolve_timezone(self.config.get("timezone", "local"))
-        if self.config.get("tool_json", "readable") not in {"readable", "pretty", "raw"}:
-            raise ValueError("Tool JSON display must be readable, pretty, or raw.")
+        if self.config.get("tool_json", "readable") not in TOOL_JSON_MODES:
+            raise ValueError("Tool JSON display must be readable, pretty, raw, or none.")
+
+    @property
+    def show_activity(self) -> bool:
+        return self.config.get("tool_json") != "none"
+
+    def _transcript_turns(self, document: RenderDocument) -> list[RenderTurn]:
+        if self.show_activity:
+            return document.turns
+        # Activity can carry an attachment even without a following answer.
+        return [turn for turn in document.turns if not turn.metadata.get("activity_only") or turn.media_items]
 
     @abstractmethod
     def format_document(self, document: Any) -> str:

@@ -170,7 +170,7 @@ def clean_markdown_links(text: str, *, transform: Callable[[str], str] = _clean_
     return "".join(result)
 
 
-def rewrite_artifact_links(text: str, resolve: Callable[[str, str], str | None]) -> str:
+def rewrite_artifact_links(text: str, resolve: Callable[[str, str, bool], str | None]) -> str:
     """Resolve actual Markdown sandbox links, leaving recorded code untouched."""
     def transform(span: str) -> str:
         edits = []
@@ -182,13 +182,56 @@ def rewrite_artifact_links(text: str, resolve: Callable[[str, str], str | None])
             if close is None:
                 continue
             end = destination.pos + close.end()
-            resolved = resolve(destination.str, match[1])
+            resolved = resolve(destination.str, match[1], match[0].startswith("!"))
             replacement = f'{span[match.start():match.end()]}{resolved}{span[destination.pos:end]}' if resolved else f'{match[1]} (not captured)'
             edits.append((match.start(), end, replacement))
         for start, end, value in reversed(edits):
             span = span[:start] + value + span[end:]
         return span
     return clean_markdown_links(text, transform=transform)
+
+
+def is_image_artifact(url: str, mime_type: str = "") -> bool:
+    return mime_type.lower().startswith("image/") or PurePosixPath(url).suffix.lower() in {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg",
+    }
+
+
+def render_local_upload(item: MediaItem, url: str) -> str:
+    """List uploaded files without opening their full contents by default."""
+    href = escape(url, quote=True)
+    label = escape(item.label)
+    body = f'<p><a href="{href}" download>{label}</a></p>'
+    details = []
+    title = "File details"
+    if is_image_artifact(url, str(item.metadata.get("mime_type") or "")) and not item.metadata.get("preview_in_content"):
+        title = "Image preview"
+        details.append(
+            f'<figure><a href="{href}">'
+            f'<img src="{href}" alt="{label}" loading="lazy" style="max-width:100%;max-height:30rem;height:auto;width:auto">'
+            "</a></figure>"
+        )
+    for key, heading in (("canonical_id", "File ID"), ("original_url", "Remote")):
+        if item.metadata.get(key):
+            details.append(f"<p>{heading}: <code>{escape(str(item.metadata[key]))}</code></p>")
+    if details:
+        body += f"<details><summary>{title}</summary>{''.join(details)}</details>"
+    return body.encode("ascii", "xmlcharrefreplace").decode("ascii")
+
+
+def group_artifacts(items: list[MediaItem], role: str) -> tuple[list[MediaItem], list[MediaItem], list[MediaItem]]:
+    """Split uploads, visible answer previews, and the remaining file details."""
+    uploads, previews, other = [], [], []
+    for item in items:
+        if item.metadata.get("origin") == "uploaded" or role == "user":
+            uploads.append(item)
+        elif (role == "assistant" and item.url and item.metadata.get("local_path")
+              and not item.metadata.get("unavailable_reason") and not item.metadata.get("preview_in_content")
+              and (item.metadata.get("table_rows") or is_image_artifact(item.url, str(item.metadata.get("mime_type") or "")))):
+            previews.append(item)
+        else:
+            other.append(item)
+    return uploads, previews, other
 
 
 def partition_media_items(items: list[MediaItem], references: dict | None = None) -> tuple[list[MediaItem], list[MediaItem]]:
@@ -199,17 +242,17 @@ def partition_media_items(items: list[MediaItem], references: dict | None = None
     for item in items:
         url = str(item.url or item.label)
         generic_web = item.kind in {"url", "content_url"} and url.startswith(("http://", "https://")) and not item.metadata.get("local_path") and not item.metadata.get("canonical_id")
-        if generic_web and clean_link_url(url) in cited:
-            continue
+        if generic_web:
+            key = clean_link_url(url)
+            if key in cited or key in seen:
+                continue
+            seen.add(key)
         try:
             suffix = PurePosixPath(urlsplit(url).path).suffix.lower() if generic_web else ""
         except ValueError:
             suffix = ""
         if generic_web and suffix not in file_suffixes and not item.metadata.get("image_generation") and not str(item.metadata.get("mime_type") or "").startswith(("image/", "audio/", "video/")):
-            key = clean_link_url(url)
-            if key not in seen:
-                links.append(item)
-                seen.add(key)
+            links.append(item)
         else:
             artifacts.append(item)
     return artifacts, links

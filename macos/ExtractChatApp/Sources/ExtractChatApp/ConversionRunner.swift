@@ -1,5 +1,46 @@
 import Foundation
 
+enum AppLanguage {
+    static let preferenceKey = "app-language"
+    static let system = "system"
+    static let supported = [
+        ("en", "English"), ("es", "Español"), ("fr", "Français"),
+        ("de", "Deutsch"), ("ja", "日本語"), ("zh-Hans", "简体中文"),
+    ]
+
+    private static var resources: Bundle {
+        #if SWIFT_PACKAGE
+        return .module
+        #else
+        return .main
+        #endif
+    }
+
+    static func resolved(defaults: UserDefaults, preferred: [String]) -> String {
+        let identifiers = supported.map(\.0)
+        if let override = defaults.string(forKey: preferenceKey), identifiers.contains(override) { return override }
+        return Bundle.preferredLocalizations(from: identifiers, forPreferences: preferred).first ?? "en"
+    }
+
+    // Resolve once per launch, including for the menu and subprocess environment.
+    static let current = resolved(defaults: .standard, preferred: Locale.preferredLanguages)
+    private static let strings: Bundle = {
+        resources.url(forResource: current, withExtension: "lproj").flatMap(Bundle.init(url:)) ?? resources
+    }()
+
+    static func text(_ message: String) -> String {
+        strings.localizedString(forKey: message, value: message, table: nil)
+    }
+
+    static func format(_ message: String, _ arguments: CVarArg...) -> String {
+        format(message, arguments: arguments)
+    }
+
+    static func format(_ message: String, arguments: [CVarArg]) -> String {
+        String(format: text(message), locale: Locale(identifier: current), arguments: arguments)
+    }
+}
+
 struct ConversionEvent: Decodable, Sendable {
     var protocol_version: Int?
     var event: String
@@ -10,7 +51,9 @@ struct ConversionEvent: Decodable, Sendable {
     var output: String?
     var status: String?
     var error: String?
+    var localized_error: String?
     var warnings: Int?
+    var notices: [String]?
     var results: [ConversionEvent]?
 }
 
@@ -57,12 +100,12 @@ final class ConversionRunner {
                completion: @escaping @MainActor (Int32, String) -> Void) throws {
         guard child == nil else { throw CocoaError(.executableLoad) }
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
-            throw NSError(domain: "ExtractChat", code: 1, userInfo: [NSLocalizedDescriptionKey: "The bundled conversion engine is missing. Rebuild the application in Xcode; no external Python or CLI will be used."])
+            throw NSError(domain: "ExtractChat", code: 1, userInfo: [NSLocalizedDescriptionKey: AppLanguage.text("The bundled conversion engine is missing. Rebuild the application in Xcode; no external Python or CLI will be used.")])
         }
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
-        process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "PYTHONUNBUFFERED": "1"]
+        process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "PYTHONUNBUFFERED": "1", "EXTRACT_CHAT_LANGUAGE": AppLanguage.current]
         let stdout = Pipe(), stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr

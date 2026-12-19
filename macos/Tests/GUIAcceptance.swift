@@ -47,7 +47,7 @@ final class GUIAcceptance: NSObject, NSApplicationDelegate {
     @objc private func authorizeWorkingFolders() { model.authorizeWorkingFolders() }
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
-        model.addFiles(filenames.map { URL(fileURLWithPath: $0) })
+        model.addFiles(filenames.map { URL(fileURLWithPath: $0) }, fromFinder: true)
         sender.reply(toOpenOrPrint: .success)
     }
 }

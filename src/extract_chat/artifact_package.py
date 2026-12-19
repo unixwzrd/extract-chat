@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 import csv
 import filecmp
+from hashlib import sha256
 import json
 import logging
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +17,10 @@ from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from extract_chat.schemas.render_models import MediaItem, RenderDocument
-from extract_chat.formatters.display_links import rewrite_artifact_links
+from extract_chat.pdf_preview import first_page_png
+from extract_chat.formatters.display_links import is_image_artifact, rewrite_artifact_links
+from extract_chat.formatters.widget_previews import transform_widget_prose
+from extract_chat.processors.reference_processing.native_markers import image_search_fallback_caption, image_search_preview_url
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +29,18 @@ _SEDIMENT_PREFIX = "sediment://"
 _TABLE_EXTENSIONS = {".csv", ".tsv"}
 _MAX_RENDERED_TABLE_BYTES = 1024 * 1024
 _MAX_RENDERED_TABLE_ROWS = 200
+_LARGE_TABLE_SAMPLE_ROWS = 10
 _MAX_RENDERED_TABLE_COLUMNS = 50
+_MAX_READER_ROWS = 5000
+_MAX_READER_CELLS = 50000
 _PACKAGE_MANIFESTS = ("artifact-manifest.json", "media-manifest.json")
+_CACHE_DIRECTORY = Path("artifacts", "cached-images")
+_CACHE_IMAGE_EXTENSIONS = {
+    "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
+    "image/webp": ".webp", "image/avif": ".avif",
+}
+_CACHE_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+_SHA256_HEX = re.compile(r"[a-f0-9]{64}")
 
 
 def artifact_package_root(input_path: Path) -> Path | None:
@@ -54,7 +70,7 @@ class ArtifactCopyResult:
 
 
 def normalize_artifact_identifier(value: Any) -> str | None:
-    """Return a stable ChatGPT file identifier when one is present."""
+    """Return a stable archive file identifier when one is present."""
 
     if value is None:
         return None
@@ -75,7 +91,7 @@ def normalize_artifact_identifier(value: Any) -> str | None:
     if text.startswith(("http://", "https://")):
         query_id = parse_qs(urlparse(text).query).get("id", [None])[0]
         return str(query_id) if query_id else None
-    if text.startswith(("file-", "file_", "CalpicoFile_")):
+    if text.startswith(("file-", "file_", "CalpicoFile_", "claude:")):
         return text
     return None
 
@@ -142,6 +158,21 @@ def load_artifact_entries(input_path: Path, *, unavailable: dict[str, str] | Non
     entries: dict[str, dict[str, Any]] = {}
     filename_entries: dict[str, dict[str, Any] | None] = {}
 
+    def register_filename(name: str, entry: dict[str, Any]) -> None:
+        # Work may record the same file both as an upload and as a generated output.
+        if name not in filename_entries:
+            filename_entries[name] = entry
+            return
+        previous = filename_entries[name]
+        if previous is None:
+            return
+        if previous["absolute_path"] == entry["absolute_path"]:
+            return
+        if not _same_file_content(previous["absolute_path"], entry["absolute_path"]):
+            filename_entries[name] = None
+        elif entry.get("origin") == "generated" and previous.get("origin") != "generated":
+            filename_entries[name] = entry
+
     for manifest_path in manifest_paths:
         if not manifest_path.exists():
             continue
@@ -191,9 +222,7 @@ def load_artifact_entries(input_path: Path, *, unavailable: dict[str, str] | Non
                 entries[f"sandbox:{sandbox_path}"] = entry
             original_filename = item.get("original_filename")
             if original_filename:
-                filename = str(original_filename)
-                existing = filename_entries.get(filename)
-                filename_entries[filename] = entry if existing is None and filename not in filename_entries else None
+                register_filename(str(original_filename), entry)
 
     for artifact_dir in (package_root / "artifacts", package_root / "media"):
         if not artifact_dir.exists():
@@ -212,40 +241,52 @@ def load_artifact_entries(input_path: Path, *, unavailable: dict[str, str] | Non
                 "origin": artifact_path.parent.name if artifact_path.parent.name in {"generated", "uploaded", "derived"} else None,
             }
             entries.setdefault(identifier, entry)
-            existing = filename_entries.get(artifact_path.name)
-            if artifact_path.name not in filename_entries:
-                filename_entries[artifact_path.name] = entry
-            elif existing is not None and Path(existing["absolute_path"]).resolve() != artifact_path.resolve():
-                filename_entries[artifact_path.name] = None
+            register_filename(artifact_path.name, entry)
     for filename, entry in filename_entries.items():
         if entry is not None:
             entries[f"filename:{filename}"] = entry
     return entries
 
 
-def _read_small_table(path: Path) -> list[list[str]] | None:
+def _read_table_preview(path: Path, *, html: bool) -> tuple[list[list[str]], int] | None:
+    """Keep TSV readers complete or download-only; only inline CSV previews are sampled."""
     if path.suffix.lower() not in _TABLE_EXTENSIONS or path.stat().st_size > _MAX_RENDERED_TABLE_BYTES:
         return None
     delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+    reader = html and delimiter == "\t"
     try:
         with path.open("r", encoding="utf-8-sig", newline="") as handle:
             rows = []
-            for index, row in enumerate(csv.reader(handle, delimiter=delimiter)):
-                if index >= _MAX_RENDERED_TABLE_ROWS or len(row) > _MAX_RENDERED_TABLE_COLUMNS:
+            count = 0
+            width = 0
+            for count, row in enumerate(csv.reader(handle, delimiter=delimiter), start=1):
+                if len(row) > _MAX_RENDERED_TABLE_COLUMNS:
                     return None
-                rows.append(row)
-            return rows or None
+                if reader:
+                    width = max(width, len(row))
+                    if count > _MAX_READER_ROWS or width * count > _MAX_READER_CELLS:
+                        return None
+                    rows.append(row)
+                elif count <= _MAX_RENDERED_TABLE_ROWS:
+                    rows.append(row)
+                elif not html:
+                    return None
+                elif count == _MAX_RENDERED_TABLE_ROWS + 1:
+                    del rows[1 + _LARGE_TABLE_SAMPLE_ROWS:]  # Header plus a bounded sample.
+            return (rows, count) if rows and any(rows) else None
     except (OSError, UnicodeError, csv.Error):
         return None
 
 
-def attach_local_artifacts(*, document: RenderDocument, input_path: Path, output_path: Path | None, artifact_destination: Path | None = None) -> None:
+def attach_local_artifacts(*, document: RenderDocument, input_path: Path, output_path: Path | None,
+                           artifact_destination: Path | None = None, html_previews: bool = False) -> None:
     """Replace matching remote media pointers with safe local artifact links."""
 
     unavailable: dict[str, str] = {}
     manifest_entries = load_artifact_entries(input_path, unavailable=unavailable)
 
     output_parent = output_path.parent if output_path is not None else input_path.parent
+    pdf_pages: dict[Path, str] = {}
 
     def materialize(match: dict[str, Any]) -> tuple[Path, str]:
         artifact_path = Path(match["absolute_path"])
@@ -259,33 +300,115 @@ def attach_local_artifacts(*, document: RenderDocument, input_path: Path, output
             artifact_path = destination
         return artifact_path, quote(os.path.relpath(artifact_path, output_parent), safe="/")
 
+    def bind(item: MediaItem, match: dict[str, Any], artifact_path: Path, relative_link: str) -> None:
+        if item.url:
+            item.metadata["original_url"] = item.url
+        item.metadata.update({
+            "canonical_id": match["canonical_id"],
+            "local_path": relative_link,
+            "display_name": match["display_name"],
+            "mime_type": match.get("mime_type"),
+            "origin": match.get("origin") or item.metadata.get("origin"),
+        })
+        table = _read_table_preview(artifact_path, html=html_previews)
+        if table:
+            rows, count = table
+            item.metadata["table_rows"] = rows
+            if count > len(rows):
+                item.metadata["table_total_rows"] = count - 1
+        if html_previews and artifact_path.suffix.lower() == ".pdf":
+            if artifact_path not in pdf_pages:
+                page = first_page_png(artifact_path)
+                pdf_pages[artifact_path] = b64encode(page).decode("ascii") if page else ""
+            if pdf_pages[artifact_path]:
+                item.metadata["pdf_page_png"] = pdf_pages[artifact_path]
+        item.url = relative_link
+        item.label = str(match["display_name"])
+
+    cached_images = _load_cached_images(input_path)
+
+    def bind_cached_previews(turn: Any) -> None:
+        if not cached_images or not isinstance(turn.content, str):
+            return
+        turn_ids = {str(turn.turn_id), str(turn.metadata.get("message_id") or "")}
+        image_position = 0
+        replacements = {}
+        for reference in turn.metadata.get("cached_image_references") or []:
+            if not isinstance(reference, dict) or reference.get("type") != "image_group":
+                continue
+            images = reference.get("images")
+            if not isinstance(images, list):
+                continue
+            for group_position, image in enumerate(images, start=1):
+                occurrence_position = image_position
+                image_position += 1
+                result = image.get("image_result") if isinstance(image, dict) else None
+                thumb = result.get("thumbnail_url") if isinstance(result, dict) else None
+                if not isinstance(thumb, str):
+                    continue
+                digest = sha256(thumb.encode("utf-8")).hexdigest()
+                entry = cached_images.get(digest)
+                if not entry or not any(
+                    str(occurrence.get("turn_id")) in turn_ids and occurrence.get("image_position") == occurrence_position
+                    for occurrence in entry.get("occurrences", []) if isinstance(occurrence, dict)
+                ):
+                    continue
+                preview_link = image_search_preview_url(image)
+                fallback = image_search_fallback_caption(image)
+                if not preview_link or not fallback:
+                    continue
+                label, caption = fallback
+                keep_caption = preview_link.lower().startswith("http://")
+                source_url = preview_link
+                if reference.get("async_thumbnail_group") is True:
+                    label = f"Search thumbnail {group_position}"
+                    source_url = quote(thumb, safe=":/?#[]@!$&*+,;=%~")
+                original = caption if keep_caption else f"[![{label}]({source_url})]({preview_link})"
+                previous = replacements.setdefault(original, (entry, label, preview_link, keep_caption))
+                if previous is None or previous[0]["sha256"] != entry["sha256"]:
+                    replacements[original] = None
+        if not replacements:
+            return
+        patterns = re.compile("|".join(re.escape(original) for original in replacements))
+
+        def replace(match: re.Match[str]) -> str:
+            original = match[0]
+            replacement = replacements.get(original)
+            if replacement is None:
+                return original
+            entry, label, link, keep_caption = replacement
+            _, local_link = materialize(entry)
+            preview = f"[![{label}]({local_link})]({link})"
+            return f"{preview}\n\n{original}" if keep_caption else preview
+
+        def apply_replacements(span: str) -> str:
+            return patterns.sub(replace, span)
+        turn.content = transform_widget_prose(turn.content, apply_replacements, layout=apply_replacements)
+
     for turn in document.turns:
+        bind_cached_previews(turn)
+        if html_previews and turn.role == "user":
+            known = {key for item in turn.media_items for key in _media_identifiers(item)}
+            for key in turn.metadata.get("upload_ids", ()):
+                match = manifest_entries.get(key)
+                if key not in known and match and match.get("origin") == "uploaded":
+                    turn.media_items.append(MediaItem(kind="file_id", label=key, turn_id=turn.turn_id))
+                    known.add(key)
         for item in turn.media_items:
             for identifier in _media_identifiers(item):
                 match = manifest_entries.get(identifier)
                 if not match:
                     continue
                 artifact_path, relative_link = materialize(match)
-                if item.url:
-                    item.metadata["original_url"] = item.url
-                item.metadata.update(
-                    {
-                        "canonical_id": match["canonical_id"],
-                        "local_path": relative_link,
-                        "display_name": match["display_name"],
-                        "mime_type": match.get("mime_type"),
-                        "origin": match.get("origin"),
-                    }
-                )
-                table_rows = _read_small_table(artifact_path)
-                if table_rows:
-                    item.metadata["table_rows"] = table_rows
-                item.url = relative_link
-                item.label = str(match["display_name"])
+                bind(item, match, artifact_path, relative_link)
                 break
+            if not item.metadata.get("local_path") and str(item.metadata.get("canonical_id") or "").startswith("claude:"):
+                item.label = item.metadata.get("artifact_filename") or item.label
+                item.metadata["unavailable_reason"] = unavailable.get(item.label, "No separate artifact file was included in this export.")
+                item.metadata["source_locator"] = item.metadata["canonical_id"]
 
         missing: set[str] = set()
-        def replace_sandbox_locator(locator: str, label: str) -> str | None:
+        def replace_sandbox_locator(locator: str, label: str, is_image_link: bool) -> str | None:
             artifact = manifest_entries.get(locator)
             filename = unquote(Path(urlparse(locator).path).name)
             if artifact is None:
@@ -297,7 +420,20 @@ def attach_local_artifacts(*, document: RenderDocument, input_path: Path, output
                     missing.add(locator)
                     logger.warning("Artifact not captured: %s — %s", filename or label, reason)
                 return None
-            _, relative_link = materialize(artifact)
+            artifact_path, relative_link = materialize(artifact)
+            existing = [item for item in turn.media_items if item.metadata.get("local_path") == relative_link]
+            image = is_image_artifact(artifact_path.name, str(artifact.get("mime_type") or ""))
+            if turn.role == "assistant" and artifact.get("origin") == "generated" and not existing and (
+                image or artifact_path.suffix.lower() in _TABLE_EXTENSIONS or html_previews
+            ):
+                item = MediaItem(kind="generated file", label=label, turn_id=turn.turn_id)
+                bind(item, artifact, artifact_path, relative_link)
+                if html_previews or image or item.metadata.get("table_rows"):
+                    turn.media_items.append(item)
+                    existing.append(item)
+            if is_image_link and image:
+                for item in existing:
+                    item.metadata["preview_in_content"] = True
             return relative_link
 
         turn.content = rewrite_artifact_links(turn.content, replace_sandbox_locator)
@@ -310,6 +446,53 @@ def attach_local_artifacts(*, document: RenderDocument, input_path: Path, output
                 if match:
                     image["local_path"] = match.metadata["local_path"]
                     image["display_name"] = match.metadata.get("display_name") or match.label
+
+
+def _load_cached_images(input_path: Path) -> dict[str, dict[str, Any]]:
+    """Load only successful, present cache entries; never fetch missing thumbnails."""
+    package_root = artifact_package_root(input_path)
+    if package_root is None:
+        return {}
+    manifest_path = package_root / "artifact-manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    checksums: dict[Path, tuple[int, str]] = {}
+    resolved_root = package_root.resolve()
+    cached_entries = manifest.get("cached_images", []) if isinstance(manifest, dict) else []
+    for entry in cached_entries if isinstance(cached_entries, list) else []:
+        if not isinstance(entry, dict) or entry.get("download_status") != "downloaded":
+            continue
+        digest = entry.get("thumbnail_url_sha256")
+        relative = entry.get("relative_path")
+        content_hash = entry.get("sha256")
+        size = entry.get("size")
+        mime_type = entry.get("mime_type")
+        extension = _CACHE_IMAGE_EXTENSIONS.get(mime_type) if isinstance(mime_type, str) else None
+        if (not isinstance(digest, str) or not _SHA256_HEX.fullmatch(digest)
+                or not isinstance(content_hash, str) or not _SHA256_HEX.fullmatch(content_hash)
+                or not extension or type(size) is not int or not 0 < size <= _CACHE_IMAGE_MAX_BYTES):
+            continue
+        expected = _CACHE_DIRECTORY / f"{content_hash}{extension}"
+        if relative not in (expected.as_posix(), (Path(package_root.name) / expected).as_posix()):
+            continue
+        path = resolved_root / expected
+        if path not in checksums:
+            try:
+                if path.resolve() != path or not path.is_file() or path.stat().st_size != size:
+                    continue
+                with path.open("rb") as handle:
+                    data = handle.read(_CACHE_IMAGE_MAX_BYTES + 1)
+            except (OSError, RuntimeError):
+                continue
+            checksums[path] = (len(data), sha256(data).hexdigest())
+        if checksums[path] != (size, content_hash):
+            continue
+        occurrences = entry.get("occurrences")
+        result[digest] = {**entry, "absolute_path": path, "occurrences": [value for value in occurrences if isinstance(value, dict)] if isinstance(occurrences, list) else []}
+    return result
 
 
 def _artifact_copy_plan(input_path: Path, destination: Path) -> list[tuple[Path, Path]]:
@@ -375,6 +558,18 @@ def copy_artifact_package(input_path: Path, destination: Path, *, force: bool, r
                 if old_relative.parts and old_relative.parts[0] == source_root.name:
                     artifact.setdefault("archive_relative_path", old_path)
                     artifact["relative_path"] = str(Path(*old_relative.parts[1:]) if root_relative else Path(destination.name).joinpath(*old_relative.parts[1:]))
+                    changed = True
+            cached_images = manifest.get("cached_images", [])
+            for image in cached_images if isinstance(cached_images, list) else []:
+                if not isinstance(image, dict):
+                    continue
+                old_path = image.get("relative_path")
+                if not isinstance(old_path, str):
+                    continue
+                old_relative = Path(old_path)
+                if old_relative.parts and old_relative.parts[0] == source_root.name:
+                    image.setdefault("archive_relative_path", old_path)
+                    image["relative_path"] = str(Path(*old_relative.parts[1:]) if root_relative else Path(destination.name).joinpath(*old_relative.parts[1:]))
                     changed = True
             if changed:
                 target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

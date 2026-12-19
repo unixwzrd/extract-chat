@@ -9,6 +9,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from extract_chat.i18n import UserMessage
 from extract_chat.progress import report
 
 ARCHIVE_SUFFIXES = frozenset({".zip", ".lgpt"})
@@ -16,6 +17,10 @@ ARCHIVE_SUFFIXES = frozenset({".zip", ".lgpt"})
 
 class ArchiveError(RuntimeError):
     """Raised when an archive is unsafe or does not contain a conversation."""
+
+    def __init__(self, template: str, **values: object) -> None:
+        self.user_message = UserMessage(template, **values)
+        super().__init__(self.user_message.english())
 
 
 @dataclass(frozen=True)
@@ -38,18 +43,18 @@ def extract_archive(source: Path, destination: Path) -> ExtractedArchive:
             report("extracting", completed=index, total=len(members))
             member = PurePosixPath(_member_name(info, expected_paths))
             if member.is_absolute() or ".." in member.parts:
-                raise ArchiveError(f"Unsafe ZIP member: {info.filename}")
+                raise ArchiveError("Unsafe ZIP member: {path}", path=info.filename)
             mode = info.external_attr >> 16
             if stat.S_ISLNK(mode):
-                raise ArchiveError(f"ZIP symlinks are not supported: {info.filename}")
+                raise ArchiveError("ZIP symlinks are not supported: {path}", path=info.filename)
             if member in extracted_paths:
-                raise ArchiveError(f"Duplicate ZIP destination: {member}")
+                raise ArchiveError("Duplicate ZIP destination: {path}", path=member)
             extracted_paths.add(member)
             original_member = member
             ordinal = 2
             while str(member).casefold() in portable_paths:
                 if info.is_dir():
-                    raise ArchiveError(f"Case-colliding ZIP directory: {member}")
+                    raise ArchiveError("Case-colliding ZIP directory: {path}", path=member)
                 member = original_member.with_name(f"{original_member.stem}--{ordinal}{original_member.suffix}")
                 ordinal += 1
             portable_paths.add(str(member).casefold())
@@ -72,13 +77,21 @@ def extract_archive(source: Path, destination: Path) -> ExtractedArchive:
                     artifact.setdefault("archive_relative_path", old_path)
                     artifact["relative_path"] = renamed_paths[old_path]
                     artifact["saved_filename"] = PurePosixPath(renamed_paths[old_path]).name
+            cached_images = manifest.get("cached_images", [])
+            for image in cached_images if isinstance(cached_images, list) else []:
+                if not isinstance(image, dict):
+                    continue
+                old_path = image.get("relative_path")
+                if isinstance(old_path, str) and old_path in renamed_paths:
+                    image.setdefault("archive_relative_path", old_path)
+                    image["relative_path"] = renamed_paths[old_path]
             manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     json_files = sorted(path for path in destination.rglob("*.json") if path.name not in {"artifact-manifest.json", "media-manifest.json"})
     root_json = [path for path in json_files if path.parent == destination]
     candidates = root_json or json_files
     if len(candidates) != 1:
-        raise ArchiveError(f"Expected one conversation JSON in {source}; found {len(candidates)}")
+        raise ArchiveError("Expected one conversation JSON in {path}; found {count}", path=source, count=len(candidates))
     return ExtractedArchive(json_path=candidates[0], root=destination)
 
 
@@ -93,6 +106,10 @@ def _manifest_paths(archive: zipfile.ZipFile) -> set[str]:
         for artifact in manifest.get("artifacts", []):
             if isinstance(artifact, dict) and isinstance(artifact.get("relative_path"), str):
                 paths.add(artifact["relative_path"])
+        cached_images = manifest.get("cached_images", [])
+        for image in cached_images if isinstance(cached_images, list) else []:
+            if isinstance(image, dict) and isinstance(image.get("relative_path"), str):
+                paths.add(image["relative_path"])
     return paths
 
 

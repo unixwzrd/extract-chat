@@ -112,6 +112,37 @@ def test_chunk_overlap_modes_are_mutually_exclusive(capsys) -> None:
     assert "not allowed with argument" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("options", [
+    ["--chunk-include", "tools"],
+    ["--chunk-content", "conversation"],
+    ["--chunk-overlap-lines", "0"],
+    ["--chunk", "--chunk-content", "transcript", "--chunk-include", "metadata"],
+])
+def test_cli_rejects_incompatible_chunk_content_options(options, capsys) -> None:
+    with pytest.raises(SystemExit) as error:
+        run_cli(["extract-chat", str(SAMPLE_PATH), *options])
+    assert error.value.code == 2
+    assert "--chunk" in capsys.readouterr().err
+
+
+def test_cli_chunk_content_defaults_and_legacy(tmp_path: Path) -> None:
+    for label, args in [
+        ("lean", []),
+        ("details", ["--chunk-include", "metadata", "--chunk-include", "tools"]),
+        ("old", ["--chunk-content", "transcript"]),
+    ]:
+        output = tmp_path / f"{label}.md"
+        run_cli(["extract-chat", str(SAMPLE_PATH), "--output", str(output), "--chunk", *args])
+        folder = tmp_path / f"{label}-chunks"
+        chunk = next(folder.glob("*-part-*.md")).read_text(encoding="utf-8")
+        manifest = json.loads((folder / "chunk-manifest.json").read_text(encoding="utf-8"))
+        assert ("**Turn:**" in chunk) == (label == "old")
+        assert ("**Time:**" in chunk) == (label != "lean")
+        assert "**Turn:**" in output.read_text(encoding="utf-8")
+        assert manifest["content"] == ("transcript" if label == "old" else "conversation")
+        assert manifest["include"] == (["tools", "metadata"] if label == "details" else [])
+
+
 def test_cli_writes_generated_context_move_instructions(tmp_path: Path) -> None:
     output_path = tmp_path / "conversation.md"
     args = [
@@ -428,7 +459,7 @@ def test_cli_writes_media_inventory_when_requested(tmp_path: Path) -> None:
     assert inventory["media_count"] >= 1
     assert any(item["media"].get("asset_pointer") == "file-service://asset-123" for item in inventory["items"])
     rendered = output_path.read_text(encoding="utf-8")
-    assert "<summary>Artifacts</summary>" in rendered
+    assert "<details open>\n<summary>Uploaded files</summary>" in rendered
     assert "https://example.com/image.png" in rendered
 
 
@@ -500,11 +531,12 @@ def test_cli_prefers_local_media_bundle_links_when_present(tmp_path: Path) -> No
     run_cli(args)
 
     rendered = output_path.read_text(encoding="utf-8")
-    assert "![uploaded-image.png](bundle/media/file_abc123.png)" in rendered
+    assert '<details><summary>Image preview</summary>' in rendered
+    assert '<img src="bundle/media/file_abc123.png" alt="uploaded-image.png"' in rendered
     assert (output_path.parent / "bundle/media/file_abc123.png").read_bytes() == local_media.read_bytes()
-    assert "- Download image: [uploaded-image.png](bundle/media/file_abc123.png)" in rendered
-    assert "- File ID: `file_abc123`" in rendered
-    assert "- Remote: `https://chatgpt.com/backend-api/estuary/content?id=file_abc123&sig=xyz`" in rendered
+    assert '<a href="bundle/media/file_abc123.png" download>uploaded-image.png</a>' in rendered
+    assert "File ID: <code>file_abc123</code>" in rendered
+    assert "Remote: <code>https://chatgpt.com/backend-api/estuary/content?id=file_abc123&amp;sig=xyz</code>" in rendered
 
 
 @pytest.mark.parametrize("extension", ["zip", "lgpt", "LGPT"])

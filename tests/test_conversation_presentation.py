@@ -103,6 +103,38 @@ def test_native_citations_remain_inline_with_references_and_unmodified_source() 
         assert "utm_source" not in text
 
 
+def test_work_file_citations_keep_links_and_return_to_each_occurrence() -> None:
+    source = ':codex-file-citation{path="sandbox:/workspace/upload/data.csv" purpose="source"}'
+    answer = node("a", "assistant", f"First {source}.\n\nOther claim, same file {source}.", 100)
+    raw = {"mapping": {"a": answer}}
+    original = deepcopy(raw)
+    document = render(parse_source(raw).conversation["mapping"])
+    for formatter in (HTMLFormatter(), MarkdownFormatter()):
+        output = formatter.format_document(document)
+        assert output.count('href="#ref-target-') == 2
+        assert output.count('id="ref-source-') == 2
+        assert output.count('id="ref-target-') == 2
+        assert output.count('#ref-source-') == 2
+        assert output.count("data.csv") >= 3
+        assert output.count("Ref 1.") == 1
+        assert "Ref 2." not in output
+        assert "codex-file-citation" not in output
+    assert raw == original
+
+
+def test_work_file_references_disambiguate_duplicate_names_and_ignore_unsafe_paths() -> None:
+    def citation(folder: str) -> str:
+        return f':codex-file-citation{{path="sandbox:/workspace/{folder}/data.csv" purpose="source"}}'
+
+    text = f"{citation('one')} and {citation('two')} and {citation('..')}"
+    answer = node("a", "assistant", text, 100)
+    document = render(parse_source({"mapping": {"a": answer}}).conversation["mapping"])
+    html = HTMLFormatter().format_document(document)
+    assert html.count('href="#ref-target-') == 2
+    assert 'href="sandbox:/workspace/../' not in html
+    assert "Ref 2." in html and "data.csv (2)" in html
+
+
 def test_timezone_is_date_sensitive_and_preserves_epoch_zero() -> None:
     winter = datetime(2026, 1, 18, 12, tzinfo=timezone.utc)
     summer = datetime(2026, 7, 18, 12, tzinfo=timezone.utc)

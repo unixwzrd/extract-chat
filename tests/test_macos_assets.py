@@ -47,6 +47,17 @@ def test_css_viewer_uses_a_build_generated_engine_stylesheet() -> None:
     assert 'Contents/Resources/default.css' in checker
 
 
+def test_xcode_engine_guard_requires_chart_and_all_engine_locales() -> None:
+    checker = (ROOT / "scripts/check_xcode_engine.sh").read_text(encoding="utf-8")
+    assert '"$resources/vendor/chart.umd.js"' in checker
+    assert '"$resources/vendor/Chart.js-LICENSE.txt"' in checker
+    for locale in ("es", "fr", "de", "ja", "zh-Hans"):
+        assert locale in checker
+    spec = (ROOT / "macos/engine.spec.in").read_text(encoding="utf-8")
+    assert '"chart.umd.js", "Chart.js-LICENSE.txt"' in spec
+    assert 'package.glob("locale/*/LC_MESSAGES/extract_chat.mo")' in spec
+
+
 def test_package_and_app_versions_agree() -> None:
     metadata = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = (ROOT / "macos/ExtractChatApp/ExtractChatApp.xcodeproj/project.pbxproj").read_text(encoding="utf-8")

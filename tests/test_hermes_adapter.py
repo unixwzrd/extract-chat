@@ -156,5 +156,8 @@ def test_hermes_managed_conversion_and_continuity(hermes_export: dict, tmp_path:
     assert len(list(output.glob("*.md"))) == 1 and len(list(output.glob("*.html"))) == 1
     assert list(output.glob("*-chunks/context-move-instructions.md"))
     assert list(output.glob("*-chunks/chunk-manifest.json"))
+    chunk = next(output.glob("*-chunks/*-part-*.md")).read_text(encoding="utf-8")
+    assert "Visible fixture reply." in chunk
+    assert "Fixture thought." not in chunk and "printf fixture" not in chunk
     assert source.read_bytes() == original
     assert not [path for path in tmp_path.rglob(".extract-chat-*") if path.is_dir()]

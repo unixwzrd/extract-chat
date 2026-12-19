@@ -1,11 +1,39 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct LanguageSettingsView: View {
+    @AppStorage(AppLanguage.preferenceKey) private var choice = AppLanguage.system
+
+    var body: some View {
+        GroupBox(AppLanguage.text("General")) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker(AppLanguage.text("App Language"), selection: $choice) {
+                    Text(AppLanguage.text("System Default")).tag(AppLanguage.system)
+                    ForEach(AppLanguage.supported, id: \.0) { language in
+                        Text(verbatim: language.1).tag(language.0)
+                    }
+                }
+                .help(AppLanguage.text("Choose a language for the interface and conversion messages."))
+                .accessibilityIdentifier("app-language")
+                Text(AppLanguage.text("The language changes the next time you open Extract Chat. Exported files are unchanged."))
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+        }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
 struct ExportView: View {
     @ObservedObject var model: ExportModel
-    @State private var advanced = false
+    @State private var advanced: Bool
+    @State private var showChunkOptions = true
     @State private var contentHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 50
+
+    init(model: ExportModel, advanced: Bool = false) {
+        self.model = model
+        _advanced = State(initialValue: advanced)
+    }
 
     var body: some View {
         GeometryReader { viewport in
@@ -13,15 +41,15 @@ struct ExportView: View {
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("Files to convert").font(.headline)
+                            Text(AppLanguage.text("Files to convert")).font(.headline)
                             Spacer()
-                            Button("Add Files…", action: model.chooseFiles).disabled(model.isRunning)
-                            Button("Remove") { model.files.removeAll { model.selection.contains($0.id) }; model.selection = [] }.disabled(model.selection.isEmpty || model.isRunning)
+                            Button(AppLanguage.text("Add Files…"), action: model.chooseFiles).disabled(model.isRunning)
+                            Button(AppLanguage.text("Remove")) { model.files.removeAll { model.selection.contains($0.id) }; model.selection = [] }.disabled(model.selection.isEmpty || model.isRunning)
                         }
                         Table(model.files, selection: $model.selection) {
-                            TableColumn("Conversation") { row in Text(row.url.lastPathComponent).help(row.url.path) }
-                            TableColumn("Status") { row in Text(row.status).foregroundStyle(.secondary).lineLimit(1).help(row.error ?? row.status) }.width(125)
-                            TableColumn("Progress") { row in
+                            TableColumn(AppLanguage.text("Conversation")) { row in Text(row.url.lastPathComponent).help(row.url.path) }
+                            TableColumn(AppLanguage.text("Status")) { row in Text(AppLanguage.text(row.status)).foregroundStyle(.secondary).lineLimit(1).help(row.error ?? row.notice ?? AppLanguage.text(row.status)) }.width(145)
+                            TableColumn(AppLanguage.text("Progress")) { row in
                                 if let progress = row.progress { ProgressView(value: progress) }
                                 else if row.active { ProgressView().controlSize(.small) }
                                 else { Text("—").foregroundStyle(.secondary) }
@@ -45,58 +73,82 @@ struct ExportView: View {
                             return true
                         }
                         VStack(alignment: .leading, spacing: 16) {
-                            GroupBox("Output") {
+                            optionGroup("Output") {
                                 VStack(alignment: .leading, spacing: 10) {
                                     HStack {
-                                        Text("Destination:")
-                                        Text(model.destination?.path ?? (model.destinationNeedsSelection ? "Saved folder unavailable — choose again" : "Beside each input")).lineLimit(1).truncationMode(.middle).help(model.destination?.path ?? "A separate result folder beside each original archive")
+                                        Text(AppLanguage.text("Destination:"))
+                                        Text(model.destination?.path ?? AppLanguage.text(model.destinationNeedsSelection ? "Saved folder unavailable — choose again" : "Beside each input")).lineLimit(1).truncationMode(.middle).help(model.destination?.path ?? AppLanguage.text("A separate result folder beside each original archive"))
                                         Spacer()
-                                        Button("Choose Folder…", action: model.chooseDestination)
-                                        Button("Clear", action: model.clearDestination).disabled(model.destination == nil && !model.destinationNeedsSelection)
+                                        Button(AppLanguage.text("Choose Folder…"), action: model.chooseDestination)
+                                        Button(AppLanguage.text("Clear"), action: model.clearDestination).disabled(model.destination == nil && !model.destinationNeedsSelection)
                                     }
-                                    Picker("Format", selection: $model.settings.format) { Text("Markdown").tag("markdown"); Text("HTML").tag("html"); Text("Both").tag("both") }.pickerStyle(.segmented)
-                                    Toggle("Include conversation index", isOn: $model.turnIndex)
+                                    Picker(AppLanguage.text("Format"), selection: $model.settings.format) { Text("Markdown").tag("markdown"); Text("HTML").tag("html"); Text(AppLanguage.text("Both")).tag("both") }.pickerStyle(.segmented)
+                                    Toggle(AppLanguage.text("Include conversation index"), isOn: $model.turnIndex)
                                     HStack {
-                                        Toggle("Use a specific time zone", isOn: $model.adjustTimeZone)
+                                        Toggle(AppLanguage.text("Use a specific time zone"), isOn: $model.adjustTimeZone)
                                         TimeZoneField(value: $model.timeZoneIdentifier).frame(maxWidth: 320).disabled(!model.adjustTimeZone)
                                     }
-                                    Text("Times default to this Mac’s local zone. Choose America/Chicago for CST/CDT, UTC, or a fixed offset such as UTC+05:30. Original timestamps and filenames are unchanged.").font(.caption).foregroundStyle(.secondary)
-                                    Toggle("Overwrite previous managed results", isOn: $model.settings.overwrite)
-                                    Text("Otherwise a numbered result folder is created. Original input files are never replaced.").font(.caption).foregroundStyle(.secondary)
-                                    Toggle("Close on successful completion", isOn: $model.closeOnSuccess)
-                                        .help("Quit Extract Chat after every file succeeds. Failures and cancellations keep the app open. Remembered when you select OK.")
+                                    guidance("Times default to this Mac’s local zone. Choose America/Chicago for CST/CDT, UTC, or a fixed offset such as UTC+05:30. Original timestamps and filenames are unchanged.")
+                                    Toggle(AppLanguage.text("Overwrite previous managed results"), isOn: $model.settings.overwrite)
+                                    guidance("Otherwise a numbered result folder is created. Original input files are never replaced.")
+                                    Toggle(AppLanguage.text("Close on successful completion"), isOn: $model.closeOnSuccess)
+                                        .help(AppLanguage.text("Quit Extract Chat after every file succeeds. Failures and cancellations keep the app open. Remembered when you select Extract."))
                                 }.padding(6)
                             }
-                            GroupBox("Artifacts and continuity") {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Toggle("Derive TSV files from embedded tables", isOn: $model.settings.emitTSV)
-                                    Toggle("Write media inventory", isOn: $model.settings.mediaIndex)
-                                    Toggle("Create continuity chunks for a new conversation", isOn: $model.settings.chunks).disabled(model.settings.format == "html")
-                                    if model.settings.format == "html" { Text("Chunks require Markdown or Both. Saved chunk settings are retained but inactive.").font(.caption).foregroundStyle(.secondary) }
-                                }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                            optionGroup("Continuity Chunks") {
+                                Toggle(AppLanguage.text("Create continuity chunks for a new conversation"), isOn: $model.settings.chunks)
+                                    .disabled(model.settings.format == "html")
+                                    .accessibilityIdentifier("continuity-enabled")
+                                if model.settings.format == "html" {
+                                    guidance("Chunks require Markdown or Both. Saved chunk settings are retained but inactive.")
+                                } else if model.effectiveChunks {
+                                    DisclosureGroup(AppLanguage.text("Chunk options"), isExpanded: $showChunkOptions) {
+                                        chunkOptions.padding(.top, 8)
+                                    }
+                                }
+                            }
+                            optionGroup("Artifacts") {
+                                Toggle(AppLanguage.text("Derive TSV files from embedded tables"), isOn: $model.settings.emitTSV)
+                                Toggle(AppLanguage.text("Write media inventory"), isOn: $model.settings.mediaIndex)
                             }
                             GroupBox {
-                              DisclosureGroup("Advanced options", isExpanded: $advanced) {
+                              DisclosureGroup(AppLanguage.text("Advanced options"), isExpanded: $advanced) {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    chunkOptions.disabled(!model.effectiveChunks)
-                                    Divider()
-                                    HStack {
-                                        Toggle("Custom HTML styling", isOn: $model.settings.useCSS)
-                                        Text(model.css?.lastPathComponent ?? "No CSS selected").foregroundStyle(.secondary)
-                                        Spacer()
-                                        Button("Choose CSS…", action: model.chooseCSS)
-                                        Button("View CSS…", action: model.viewCSS)
-                                            .help("View, copy or save the stylesheet currently selected for HTML output.")
-                                    }.disabled(model.settings.format == "markdown")
-                                    Picker("Tool JSON", selection: $model.toolJSON) {
-                                        Text("Readable JSON + Raw JSON").tag("readable")
-                                        Text("Formatted JSON (escaped)").tag("pretty")
-                                        Text("Original JSON (escaped)").tag("raw")
+                                    optionGroup("Transcript (HTML & Markdown)") {
+                                        Picker(AppLanguage.text("Tool Payload Display"), selection: $model.toolJSON) {
+                                            Text(AppLanguage.text("Readable view + captured payload")).tag("readable")
+                                            Text(AppLanguage.text("Indented JSON")).tag("pretty")
+                                            Text(AppLanguage.text("Captured payload only")).tag("raw")
+                                            Text(AppLanguage.text("None")).tag("none")
+                                        }
+                                        .help(AppLanguage.text("Choose how JSON tool calls and results appear in the transcript."))
+                                        guidance(model.toolJSON == "none"
+                                            ? "Hides tool calls, results, and recorded activity. Visible messages and artifacts are kept."
+                                            : "The readable view decodes strings and may not be valid JSON. The captured payload is the tool text available in the export, not the whole source file.")
+                                        Picker(AppLanguage.text("Reference style"), selection: $model.referenceStyle) {
+                                            Text(AppLanguage.text("APA-style")).tag("apa")
+                                            Text(AppLanguage.text("Compact")).tag("compact")
+                                        }
+                                        .help(AppLanguage.text("Both styles keep numbered citations and show short excerpts when the export provides them."))
                                     }
-                                    Text("Readable JSON keeps the structure but decodes string escapes for human display. Formatted and Original JSON retain escapes. Thoughts and ordinary code are unchanged.").font(.caption).foregroundStyle(.secondary)
-                                    HStack {
-                                        Picker("Schema warnings", selection: $model.settings.schemaDetail) { Text("Summary").tag("summary"); Text("Full details").tag("full") }
-                                        Toggle("Verbose diagnostics", isOn: $model.settings.verbose)
+                                    optionGroup("HTML Styling") {
+                                        HStack {
+                                            Toggle(AppLanguage.text("Custom HTML styling"), isOn: $model.settings.useCSS)
+                                                .help(AppLanguage.text("Apply a stylesheet to HTML only."))
+                                            Text(model.css?.lastPathComponent ?? AppLanguage.text("No CSS selected")).foregroundStyle(.secondary)
+                                            Spacer()
+                                            Button(AppLanguage.text("Choose CSS…"), action: model.chooseCSS)
+                                            Button(AppLanguage.text("View CSS…"), action: model.viewCSS)
+                                                .help(AppLanguage.text("View, copy or save the stylesheet currently selected for HTML output."))
+                                        }.disabled(model.settings.format == "markdown")
+                                    }
+                                    optionGroup("Diagnostics") {
+                                        HStack {
+                                            Picker(AppLanguage.text("Schema warnings"), selection: $model.settings.schemaDetail) { Text(AppLanguage.text("Summary")).tag("summary"); Text(AppLanguage.text("Full details")).tag("full") }
+                                                .help(AppLanguage.text("Choose how much detail to show about unfamiliar export fields."))
+                                            Toggle(AppLanguage.text("Verbose diagnostics"), isOn: $model.settings.verbose)
+                                                .help(AppLanguage.text("Include more technical detail in the extraction log."))
+                                        }
                                     }
                                 }.padding(.top, 8).padding(.leading, 10)
                               }.padding(6)
@@ -105,15 +157,15 @@ struct ExportView: View {
                         GroupBox {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
-                                    Text("Equivalent command(s)").font(.headline)
+                                    Text(AppLanguage.text("Equivalent command(s)")).font(.headline)
                                     Spacer()
-                                    Button("Install CLI…", action: model.installCLI).disabled(model.isRunning)
-                                        .accessibilityLabel("Install CLI").accessibilityIdentifier("install-cli")
-                        .help("Save an extract-chat launcher for this app. Downloads/Documents use macOS permissions; authorize other locations only as needed. No separate companion is needed.")
-                                    Button("Copy", action: model.copyCommands).disabled(model.validation != nil)
+                                    Button(AppLanguage.text("Install CLI…"), action: model.installCLI).disabled(model.isRunning)
+                                        .accessibilityLabel(AppLanguage.text("Install command-line launcher")).accessibilityIdentifier("install-cli")
+                                        .help(AppLanguage.text("Save an extract-chat launcher for this app. Downloads uses macOS privacy permissions. Authorize Documents and other working folders as needed."))
+                                    Button(AppLanguage.text("Copy"), action: model.copyCommands).disabled(model.validation != nil)
                                 }
                                 Text(model.commands)
-                                    .font(.system(size: 12, design: .monospaced))
+                                    .font(.system(.body, design: .monospaced))
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
@@ -123,8 +175,8 @@ struct ExportView: View {
                                 }
                             }.padding(6)
                         }
-                        Text(model.validation ?? model.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                        if model.isRunning { ProgressView("\(model.finishedCount) of \(model.files.count) files finished", value: Double(model.finishedCount), total: Double(max(1, model.files.count))) }
+                        Text(model.validation ?? model.status).font(.body).foregroundStyle(.secondary).textSelection(.enabled)
+                        if model.isRunning { ProgressView(AppLanguage.format("Files finished: %1$lld of %2$lld", model.finishedCount, model.files.count), value: Double(model.finishedCount), total: Double(max(1, model.files.count))) }
                     }
                     .padding(18).frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -132,15 +184,15 @@ struct ExportView: View {
                 }
                 .scrollDisabled(contentHeight <= max(0, viewport.size.height - footerHeight) + 0.5)
                 HStack {
-                    Button("Reset to Defaults", action: model.resetToDefaults)
+                    Button(AppLanguage.text("Reset to Defaults"), action: model.resetToDefaults)
                         .disabled(model.isRunning)
-                        .help("Restore first-run conversion settings, destination and CSS selection. Selected inputs are kept. Select OK to save, or Cancel to undo.")
-                    Button("Show Results", action: model.showResults).disabled(model.resultURLs.isEmpty)
-                    Button("Details…") { model.showDetails = true }.disabled(model.errorMessage == nil && model.failureDetails.isEmpty)
+                        .help(AppLanguage.text("Restore first-run conversion settings, destination and CSS selection. Selected inputs are kept. Select Extract to save, or exit without saving."))
+                    Button(AppLanguage.text("Show Results"), action: model.showResults).disabled(model.resultURLs.isEmpty)
+                    Button(AppLanguage.text("Details…")) { model.showDetails = true }.disabled(model.errorMessage == nil && model.failureDetails.isEmpty)
                     Spacer()
-                    Button(model.cancelButtonTitle, action: model.cancel).keyboardShortcut(.cancelAction).disabled(model.isCancelling)
-                        .help(model.isRunning ? "Stop the extraction and keep the app open." : model.cancelButtonTitle == "Quit" ? "Quit Extract Chat." : "Discard the pending configuration without extracting or quitting.")
-                    Button("OK", action: model.startExport).keyboardShortcut(.defaultAction).disabled(model.validation != nil || model.isRunning)
+                    Button(AppLanguage.text(model.cancelButtonTitle), action: model.cancel).keyboardShortcut(.cancelAction).disabled(model.isCancelling)
+                        .help(AppLanguage.text(model.isRunning ? "Cancel the extraction and keep the app open." : model.cancelButtonTitle == "Quit" ? "Close the Extract Chat app." : "Quit without extracting or saving pending changes."))
+                    Button(AppLanguage.text("Extract"), action: model.startExport).keyboardShortcut(.defaultAction).disabled(model.validation != nil || model.isRunning)
                 }.padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 18)
                     .background(measureHeight("footer"))
             }
@@ -170,9 +222,9 @@ struct ExportView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack {
-                    if model.hasAccessFailure { Button("Open System Settings…", action: model.openFileAccessSettings) }
+                    if model.hasAccessFailure { Button(AppLanguage.text("Open System Settings…"), action: model.openFileAccessSettings) }
                     Spacer()
-                    Button("Close") { model.showDetails = false }.keyboardShortcut(.cancelAction)
+                    Button(AppLanguage.text("Close")) { model.showDetails = false }.keyboardShortcut(.cancelAction)
                 }
             }.padding(20).frame(minWidth: 600, minHeight: 350)
         }
@@ -182,9 +234,43 @@ struct ExportView: View {
         GeometryReader { geometry in Color.clear.preference(key: ContentHeights.self, value: [name: geometry.size.height]) }
     }
 
+    private func optionGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+        } label: {
+            Text(AppLanguage.text(title)).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func guidance(_ message: String) -> some View {
+        Text(AppLanguage.text(message)).font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var chunkOptions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Chunk boundaries", selection: $model.settings.strategy) { Text("Hybrid").tag("hybrid"); Text("Turn").tag("turn"); Text("Heading").tag("heading"); Text("Paragraph").tag("paragraph"); Text("Fixed").tag("fixed") }
+            Picker(AppLanguage.text("Chunk content"), selection: $model.chunkContent) {
+                Text(AppLanguage.text("Conversation only")).tag("conversation")
+                Text(AppLanguage.text("Full transcript (legacy)")).tag("transcript")
+            }
+            .help(AppLanguage.text("Choose lean conversation chunks or keep the previous full-detail format."))
+            .accessibilityIdentifier("continuity-content")
+            guidance("Conversation chunks keep messages and artifact references. Upload any linked local files separately.")
+            if model.chunkContent == "conversation" {
+                DisclosureGroup(AppLanguage.text("Include in Chunks")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        chunkDetail("Source citations and excerpts", "citations", help: "Keep exported source references and any available excerpts.")
+                        chunkDetail("Image-generation prompts", "image-prompts", help: "Keep prompts actually recorded for generated images.")
+                        chunkDetail("Tool calls and results", "tools", help: "Keep recorded tool arguments and output, which can be large.")
+                        chunkDetail("Exported reasoning", "reasoning", help: "Keep reasoning text from the export, when available.")
+                        chunkDetail("Timestamps and model details", "metadata", help: "Keep timestamps and model names for visible messages.")
+                    }.padding(.top, 6)
+                }
+            }
+            Picker(AppLanguage.text("Chunk boundaries"), selection: $model.settings.strategy) { Text(AppLanguage.text("Hybrid")).tag("hybrid"); Text(AppLanguage.text("Turn")).tag("turn"); Text(AppLanguage.text("Heading")).tag("heading"); Text(AppLanguage.text("Paragraph")).tag("paragraph"); Text(AppLanguage.text("Fixed")).tag("fixed") }
+                .help(AppLanguage.text("Choose where to split a long conversation into separate files."))
             HStack(alignment: .top, spacing: 24) {
                 numeric("Maximum bytes", value: $model.settings.maxBytes)
                 numeric("Line limit (optional)", value: $model.settings.maxLines, placeholder: "No limit")
@@ -192,27 +278,35 @@ struct ExportView: View {
             }
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Overlap").font(.body)
+                    Text(AppLanguage.text("Overlap")).font(.body)
                     HStack(spacing: 8) {
-                        Picker("Overlap units", selection: $model.settings.overlap) { Text("None").tag("none"); Text("Turns").tag("turns"); Text("Lines").tag("lines"); Text("Bytes").tag("bytes") }
+                        Picker(AppLanguage.text("Overlap units"), selection: $model.settings.overlap) { Text(AppLanguage.text("None")).tag("none"); Text(AppLanguage.text("Turns")).tag("turns"); Text(AppLanguage.text("Lines")).tag("lines"); Text(AppLanguage.text("Bytes")).tag("bytes") }
                             .labelsHidden().frame(width: 100)
-                        TextField("Amount", text: $model.settings.overlapValue)
+                        TextField(AppLanguage.text("Amount"), text: $model.settings.overlapValue)
                             .textFieldStyle(.roundedBorder).font(.system(.body, design: .monospaced))
-                            .frame(width: 80).accessibilityLabel("Overlap amount").disabled(model.settings.overlap == "none")
+                            .frame(width: 80).accessibilityLabel(AppLanguage.text("Overlap amount")).disabled(model.settings.overlap == "none")
                     }
                 }
                 numeric("Files per upload batch", value: $model.settings.uploadBatch)
             }
-            Picker("Token encoding (bundled offline)", selection: $model.settings.encoding) { Text("o200k_base").tag("o200k_base"); Text("cl100k_base").tag("cl100k_base") }.disabled(model.settings.maxTokens.isEmpty)
+            Picker(AppLanguage.text("Token encoding (bundled offline)"), selection: $model.settings.encoding) { Text("o200k_base").tag("o200k_base"); Text("cl100k_base").tag("cl100k_base") }.disabled(model.settings.maxTokens.isEmpty)
         }
+    }
+
+    private func chunkDetail(_ title: String, _ key: String, help: String) -> some View {
+        Toggle(isOn: Binding(get: { model.chunkIncludes.contains(key) }, set: { enabled in
+            if enabled { model.chunkIncludes.insert(key) }
+            else { model.chunkIncludes.remove(key) }
+        })) { Text(AppLanguage.text(title)) }
+        .help(AppLanguage.text(help))
     }
 
     private func numeric(_ title: String, value: Binding<String>, placeholder: String = "") -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.body).fixedSize(horizontal: true, vertical: false)
-            TextField(placeholder, text: value).textFieldStyle(.roundedBorder)
+            Text(AppLanguage.text(title)).font(.body).fixedSize(horizontal: false, vertical: true)
+            TextField(AppLanguage.text(placeholder), text: value).textFieldStyle(.roundedBorder)
                 .font(.system(.body, design: .monospaced)).frame(width: 112)
-                .accessibilityLabel(title)
+                .accessibilityLabel(AppLanguage.text(title))
         }
     }
 }
@@ -225,7 +319,7 @@ private struct StylesheetPreviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(preview.title).font(.headline)
-            Text(preview.source.path).font(.caption).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+            Text(preview.source.path).font(.callout).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
             ScrollView([.horizontal, .vertical]) {
                 Text(preview.content)
                     .font(.system(size: 12, design: .monospaced))
@@ -234,17 +328,17 @@ private struct StylesheetPreviewView: View {
                     .padding(10)
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color.primary.opacity(0.04)).cornerRadius(6)
-            Text("Read-only. Save a copy, edit it in your preferred editor, then use Choose CSS to select it.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(AppLanguage.text("Read-only. Save a copy, edit it in your preferred editor, then use Choose CSS to select it."))
+                .font(.callout).foregroundStyle(.secondary)
             if let saveError { Text(saveError).foregroundStyle(.red).textSelection(.enabled) }
             HStack {
-                Button("Copy") {
+                Button(AppLanguage.text("Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(preview.content, forType: .string)
                 }
-                Button("Save As…", action: save)
+                Button(AppLanguage.text("Save As…"), action: save)
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(AppLanguage.text("Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }.padding(20).frame(width: 720, height: 500)
     }
@@ -259,38 +353,25 @@ private struct StylesheetPreviewView: View {
         do {
             try preview.save(to: url)
             saveError = nil
-        } catch { saveError = "Could not save the stylesheet: \(error.localizedDescription)" }
+        } catch { saveError = AppLanguage.format("Could not save the stylesheet: %@", error.localizedDescription) }
     }
 }
 
-private struct TimeZoneField: NSViewRepresentable {
+private struct TimeZoneField: View {
     @Binding var value: String
-    @Environment(\.isEnabled) private var isEnabled
-    func makeCoordinator() -> Coordinator { Coordinator(value: $value) }
-    func makeNSView(context: Context) -> NSComboBox {
-        let field = NSComboBox()
-        field.addItems(withObjectValues: ["UTC"] + TimeZone.knownTimeZoneIdentifiers.sorted())
-        field.numberOfVisibleItems = 12
-        field.completes = true
-        field.isEditable = true
-        field.delegate = context.coordinator
-        field.setAccessibilityLabel("Display time zone")
-        return field
-    }
-    func updateNSView(_ field: NSComboBox, context: Context) {
-        context.coordinator.value = $value
-        if field.stringValue != value { field.stringValue = value }
-        field.isEnabled = isEnabled
-    }
-    final class Coordinator: NSObject, NSComboBoxDelegate {
-        var value: Binding<String>
-        init(value: Binding<String>) { self.value = value }
-        func controlTextDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSComboBox { value.wrappedValue = field.stringValue }
+    var body: some View {
+        Picker(AppLanguage.text("Display time zone"), selection: $value) {
+            // Keep a valid custom offset saved by a previous version selectable.
+            if !ExportModel.timeZoneChoices.contains(value) {
+                Text(verbatim: value).tag(value)
+            }
+            ForEach(ExportModel.timeZoneChoices, id: \.self) { zone in
+                Text(verbatim: zone).tag(zone)
+            }
         }
-        func comboBoxSelectionDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSComboBox, let selected = field.objectValueOfSelectedItem as? String { value.wrappedValue = selected }
-        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .accessibilityIdentifier("display-time-zone")
     }
 }
 

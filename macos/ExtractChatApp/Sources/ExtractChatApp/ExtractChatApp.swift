@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 
+#if !EXTRACT_CHAT_APP_SMOKE
 @main
+#endif
 @MainActor
 struct ExtractChatApp {
     static func main() {
@@ -20,6 +22,7 @@ struct ExtractChatApp {
 final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = ExportModel()
     private var window: NSWindow?
+    private var settingsWindow: NSWindow?
     private var quitAfterExtraction = false
     private var desiredContentHeight: CGFloat?
     private var resizeScheduled = false
@@ -29,24 +32,28 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let menu = NSMenu()
         let applicationItem = NSMenuItem()
         let applicationMenu = NSMenu()
-        applicationMenu.addItem(withTitle: "About Extract Chat…", action: #selector(showAbout), keyEquivalent: "").target = self
+        applicationMenu.addItem(withTitle: AppLanguage.text("About Extract Chat…"), action: #selector(showAbout), keyEquivalent: "").target = self
         applicationMenu.addItem(.separator())
-        applicationMenu.addItem(withTitle: "Quit Extract Chat", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let settings = applicationMenu.addItem(withTitle: AppLanguage.text("Settings…"), action: #selector(showSettings), keyEquivalent: ",")
+        settings.keyEquivalentModifierMask = [.command]
+        settings.target = self
+        applicationMenu.addItem(.separator())
+        applicationMenu.addItem(withTitle: AppLanguage.text("Quit Extract Chat"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         applicationItem.submenu = applicationMenu
         menu.addItem(applicationItem)
         let fileItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "File")
-        let open = fileMenu.addItem(withTitle: "Open…", action: #selector(openFiles), keyEquivalent: "o")
+        let fileMenu = NSMenu(title: AppLanguage.text("File"))
+        let open = fileMenu.addItem(withTitle: AppLanguage.text("Open…"), action: #selector(openFiles), keyEquivalent: "o")
         open.target = self
-        fileMenu.addItem(withTitle: "Authorize Working Folders…", action: #selector(authorizeWorkingFolders), keyEquivalent: "").target = self
+        fileMenu.addItem(withTitle: AppLanguage.text("Authorize Working Folders…"), action: #selector(authorizeWorkingFolders), keyEquivalent: "").target = self
         fileItem.submenu = fileMenu
         menu.addItem(fileItem)
         let helpItem = NSMenuItem()
-        let helpMenu = NSMenu(title: "Help")
-        helpMenu.addItem(withTitle: "Extract Chat Support…", action: #selector(openSupport), keyEquivalent: "").target = self
-        helpMenu.addItem(withTitle: "File Access Settings…", action: #selector(openFileAccessSettings), keyEquivalent: "").target = self
-        helpMenu.addItem(withTitle: "Privacy Policy…", action: #selector(showPrivacy), keyEquivalent: "").target = self
-        helpMenu.addItem(withTitle: "Terms of Use…", action: #selector(showTerms), keyEquivalent: "").target = self
+        let helpMenu = NSMenu(title: AppLanguage.text("Help"))
+        helpMenu.addItem(withTitle: AppLanguage.text("Extract Chat Support…"), action: #selector(openSupport), keyEquivalent: "").target = self
+        helpMenu.addItem(withTitle: AppLanguage.text("File Access Settings…"), action: #selector(openFileAccessSettings), keyEquivalent: "").target = self
+        helpMenu.addItem(withTitle: AppLanguage.text("Privacy Policy…"), action: #selector(showPrivacy), keyEquivalent: "").target = self
+        helpMenu.addItem(withTitle: AppLanguage.text("Terms of Use…"), action: #selector(showTerms), keyEquivalent: "").target = self
         helpItem.submenu = helpMenu
         menu.addItem(helpItem)
         NSApp.mainMenu = menu
@@ -106,6 +113,22 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func openFiles() { model.chooseFiles() }
 
+    @objc private func showSettings() {
+        if settingsWindow == nil {
+            let created = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 190), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            created.title = AppLanguage.text("Extract Chat Settings")
+            created.isReleasedWhenClosed = false
+            let view = NSHostingView(rootView: LanguageSettingsView())
+            view.sizingOptions = []
+            created.contentView = view
+            created.setContentSize(NSSize(width: 480, height: 190))
+            created.center()
+            settingsWindow = created
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc private func authorizeWorkingFolders() { model.authorizeWorkingFolders() }
 
     @objc private func openFileAccessSettings() { model.openFileAccessSettings() }
@@ -151,7 +174,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func application(_ sender: NSApplication, openFiles filenames: [String]) {
         guard !model.isRunning else { sender.reply(toOpenOrPrint: .failure); return }
-        model.addFiles(filenames.map { URL(fileURLWithPath: $0) })
+        model.addFiles(filenames.map { URL(fileURLWithPath: $0) }, fromFinder: true)
         DispatchQueue.main.async { self.showWindow() }
         sender.reply(toOpenOrPrint: .success)
     }
@@ -173,10 +196,10 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         guard model.isRunning else { return .terminateNow }
         let alert = NSAlert()
         alert.icon = NSApp.applicationIconImage
-        alert.messageText = "Cancel extraction and quit?"
-        alert.informativeText = "Completed results will be kept. The current extraction will stop and clean up its temporary files before the app quits."
-        alert.addButton(withTitle: "Keep Extracting")
-        alert.addButton(withTitle: "Cancel and Quit")
+        alert.messageText = AppLanguage.text("Cancel extraction and quit?")
+        alert.informativeText = AppLanguage.text("Completed results will be kept. The current extraction will stop and clean up its temporary files before the app quits.")
+        alert.addButton(withTitle: AppLanguage.text("Keep Extracting"))
+        alert.addButton(withTitle: AppLanguage.text("Cancel and Quit"))
         guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         quitAfterExtraction = true
         model.cancelExport()

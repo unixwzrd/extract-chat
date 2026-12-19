@@ -2,15 +2,18 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from extract_chat.chunking import (
     MAX_CHUNK_BYTES,
     ChunkingError,
     ChunkOptions,
+    NoContinuityTurns,
     build_markdown_chunks,
     write_chunk_bundle,
 )
 from extract_chat.naming import canonical_conversation_stem
-from extract_chat.schemas.render_models import MediaItem, RenderDocument, RenderTurn
+from extract_chat.schemas.render_models import MediaItem, RenderDocument, RenderTurn, ToolActivityItem
 
 
 def _document(content: str, *, turns: int = 1) -> RenderDocument:
@@ -119,7 +122,7 @@ def test_line_and_byte_overlap_are_supported() -> None:
         ChunkOptions(max_bytes=800, overlap_turns=0, overlap_bytes=40),
     ):
         bundle = build_markdown_chunks(
-            _document("one\ntwo\nthree\nfour", turns=10),
+            _document("one\ntwo\nthree\nfour\n" * 3, turns=10),
             stem="overlap",
             options=options,
         )
@@ -137,7 +140,7 @@ def test_context_move_instructions_match_chunk_bundle(tmp_path) -> None:
         upload_batch_size=1,
     )
     bundle = build_markdown_chunks(
-        _document("one\ntwo\nthree\nfour", turns=10), stem="handoff", options=options
+        _document("one\ntwo\nthree\nfour\n" * 3, turns=10), stem="handoff", options=options
     )
 
     assert len(bundle.chunks) > 1
@@ -172,12 +175,81 @@ def test_context_move_instructions_describe_no_overlap() -> None:
 
 
 def test_context_move_upload_batch_size_must_be_positive() -> None:
-    try:
+    with pytest.raises(ChunkingError, match="upload_batch_size must be positive"):
         ChunkOptions(upload_batch_size=0).validate()
-    except ChunkingError as exc:
-        assert "upload_batch_size must be positive" in str(exc)
-    else:
-        raise AssertionError("Expected an invalid upload batch size to fail validation")
+
+
+def test_continuity_is_projected_before_budgeting_and_does_not_mutate_archive_model(monkeypatch) -> None:
+    document = RenderDocument(title="Test", turns=[
+        RenderTurn(role="system", turn_id="system", content="archive system prompt"),
+        RenderTurn(role="assistant", turn_id="activity", metadata={"activity_only": True},
+                   tools_used=[ToolActivityItem(category="tool_output", title="Unpaired", content="unpaired result")]),
+        RenderTurn(
+            role="assistant", turn_id="visible", timestamp=1700000000,
+            content="こんにちは世界 【1†L0-L0】\n\n![Preview](artifacts/chart.png)\n\n"
+                    "[Download](<artifacts/result%20file.csv>) and [Website](https://example.test).\n\n"
+                    "| Name | Value |\n| --- | --- |\n| A | B |\n\n"
+                    "```text\n【1†L0-L0】\n[do not rebase](artifacts/example)\n```",
+            metadata={"model_slug": "fixture-model", "reference_turn_number": 1},
+            references_table={"references": [{"ref_id": 1, "start_line": 0, "end_line": 0,
+                                             "seq": 1, "unique_id": "cite-one",
+                                             "title": "Example source", "url": "https://example.test/source",
+                                             "text": "Captured source excerpt, long enough to display."}]},
+            media_items=[
+                MediaItem(kind="generated file", label="chart.png", url="artifacts/chart.png",
+                          metadata={"local_path": "artifacts/chart.png", "preview_in_content": True,
+                                    "image_generation": {"prompt": "Generate a green chart", "parameters": {"private": True}}}),
+            ],
+            tools_used=[
+                ToolActivityItem(category="tool_call", title="fixture tool", content='{"data":"' + "x" * 3000 + '"}',
+                                 metadata={"images": [{"prompt": "Generate a green chart"}]}),
+                ToolActivityItem(category="reasoning", title="Thoughts", content="Only exported reasoning"),
+                ToolActivityItem(category="internal", title="Internal record", content="internal record body"),
+            ],
+        ),
+        RenderTurn(role="user", turn_id="attachment", media_items=[MediaItem(kind="file", label="Only attachment", url="artifacts/item.pdf")]),
+    ])
+    # Keep this test offline; a counting callback also proves projection happens
+    # before token measurement and overlap.
+    seen = []
+    def measure(text: str) -> int:
+        seen.append(text)
+        return len(text.split())
+    monkeypatch.setattr("extract_chat.chunking._token_counter", lambda _: measure)
+    before = document.model_dump()
+    clean = build_markdown_chunks(document, stem="lean", options=ChunkOptions(max_bytes=900, max_lines=80, max_tokens=180))
+    text = "\n".join(chunk.text for chunk in clean.chunks)
+    assert "こんにちは世界" in text and text.count("【1†L0-L0】") == 1
+    assert "[Preview](<../artifacts/chart.png>)" in text and "![" not in text
+    assert "[Download](<../artifacts/result%20file.csv>)" in text
+    assert "[Website](https://example.test)" in text and "| A | B |" in text
+    assert "[do not rebase](artifacts/example)" in text
+    assert "[Only attachment](<../artifacts/item.pdf>)" in text
+    assert "Upload any needed files separately." in clean.instructions_text
+    assert all("x" * 100 not in measured for measured in seen)
+    assert [turn for chunk in clean.chunks for turn in chunk.turn_ids] == ["visible", "attachment"]
+    available = {
+        "tools": "fixture tool",
+        "reasoning": "Only exported reasoning",
+        "image-prompts": "Generate a green chart",
+        "citations": "Example source",
+        "metadata": "fixture-model",
+    }
+    for option, expected in available.items():
+        assert expected not in text
+        opted = build_markdown_chunks(document, stem="rich", options=ChunkOptions(include=frozenset({option})))
+        output = opted.chunks[0].text
+        assert expected in output and opted.manifest["include"] == [option]
+        assert [value for value in available.values() if value in output] == [expected]
+        if option == "image-prompts":
+            assert output.count(expected) == 1 and '"private"' not in output
+    assert document.model_dump() == before
+
+
+def test_no_visible_continuity_turns_does_not_require_tokenizer() -> None:
+    document = RenderDocument(turns=[RenderTurn(role="system", turn_id="internal", content="private")])
+    with pytest.raises(NoContinuityTurns):
+        build_markdown_chunks(document, stem="empty", options=ChunkOptions(max_tokens=100))
 
 
 def test_chunking_preserves_markdown_block_boundary_between_turns() -> None:
@@ -201,8 +273,11 @@ def test_chunking_preserves_markdown_block_boundary_between_turns() -> None:
     )
 
     assert len(bundle.chunks) == 1
-    assert '</details>\n\n<a id="turn-' in bundle.chunks[0].text
-    assert "</a>\n### Assistant\n\n**Turn:** assistant-1" in bundle.chunks[0].text
+    assert "[image.png](<../image.png>)\n\n### Assistant" in bundle.chunks[0].text
+    assert "**Turn:**" not in bundle.chunks[0].text
+    legacy = build_markdown_chunks(document, stem="boundaries", options=ChunkOptions(content="transcript"))
+    assert '</details>\n\n<a id="turn-' in legacy.chunks[0].text
+    assert "</a>\n### Assistant\n\n**Turn:** assistant-1" in legacy.chunks[0].text
 
 
 def test_force_removes_only_stale_files_from_same_chunk_bundle(tmp_path) -> None:

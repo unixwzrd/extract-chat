@@ -14,6 +14,7 @@ JSON_DISPLAY_LABELS = {
     "pretty": "Formatted JSON (escaped)",
     "raw": "Original JSON (escaped)",
 }
+TOOL_JSON_MODES = (*JSON_DISPLAY_LABELS, "none")
 
 
 def _code_block(text: str, *, html: bool, language: str = "text") -> str:
@@ -87,7 +88,7 @@ def render_json_payload(content: str, *, html: bool, mode: str = "readable") -> 
     Do not apply unicode_escape or global backslash replacements to command
     strings. A literal \\n after JSON decoding must stay literal, not become LF.
     """
-    if mode not in {"readable", "pretty", "raw"}:
+    if mode not in JSON_DISPLAY_LABELS:
         raise ValueError("Tool JSON display must be readable, pretty, or raw.")
     if not content.lstrip().startswith(("{", "[")):
         return None
@@ -304,7 +305,10 @@ def _render_native_activity(tools: list[ToolActivityItem], *, html: bool, json_m
                 parts.append(render_context_citations(citations, html=html))
         rendered.append(_disclosure(title, "\n\n".join(parts), css="agent-activity", html=html))
     calls = sum(item.category == "tool_call" for item in tools)
-    summary = f"Activity ({len(tools)} records" + (f", {calls} tool calls)" if calls else ")")
+    summary = f"Activity ({len(tools)} {'record' if len(tools) == 1 else 'records'}"
+    if calls:
+        summary += f", {calls} {'tool call' if calls == 1 else 'tool calls'}"
+    summary += ")"
     return _disclosure(summary, "\n\n".join(rendered), css="tools-used", html=html)
 
 

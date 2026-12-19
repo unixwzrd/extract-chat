@@ -1,6 +1,7 @@
 """Native metadata is meaningful activity, not a flat dump or fake media."""
 
 from copy import deepcopy
+import json
 
 import pytest
 
@@ -27,6 +28,36 @@ def process(nodes):
         return TurnProcessorV2().process_conversation(conversation)
     finally:
         DocumentContext.reset()
+
+
+def test_upload_id_binds_pdf_on_original_turn_not_later_citation(tmp_path, monkeypatch):
+    doc = process([
+        record("u", None, "user", {"parts": ["Look at this"]}, metadata={"attachments": [
+            {"id": "file_report", "name": "report.pdf"}, {"id": "file_report"}, {"id": "file_unknown"},
+        ]}),
+        record("a", "u", "assistant", {"parts": ["OK"]}, timestamp=2),
+    ])
+    source = tmp_path / "chat.json"
+    source.write_text("{}", encoding="utf-8")
+    pdf = tmp_path / "artifacts/uploaded/report.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"local original")
+    (tmp_path / "artifact-manifest.json").write_text(json.dumps({"artifacts": [{
+        "canonical_id": "file_report", "origin": "uploaded", "relative_path": "artifacts/uploaded/report.pdf",
+        "turn_id": "a", "message_id": "a",
+    }]}), encoding="utf-8")
+    calls = []
+    monkeypatch.setattr("extract_chat.artifact_package.first_page_png", lambda p: calls.append(p) or b"preview")
+    attach_local_artifacts(document=doc, input_path=source, output_path=None)
+    assert not calls and not doc.turns[0].media_items
+    attach_local_artifacts(document=doc, input_path=source, output_path=None, html_previews=True)
+    output = HTMLFormatter().format_document(doc)
+    assert calls == [pdf] and pdf.read_bytes() == b"local original"
+    assert output.count('data-preview="pdf"') == 1
+    assert output.index("Look at this") < output.index('data-preview="pdf"') < output.index("<p>OK</p>")
+    assert 'src="data:image/png;base64,cHJldmlldw=="' in output
+    assert 'href="artifacts/uploaded/report.pdf" download' in output
+    assert "Open PDF in new tab" in output and "file_unknown" not in output
 
 
 def test_context_attribution_and_reasoning_recap_survive_without_becoming_media():
@@ -189,6 +220,7 @@ def test_returned_image_prompt_is_linked_to_exact_asset_and_not_arguments(tmp_pa
     assert generation["parameters"]["seed"] == 0
     assert generation["parameters"]["transparent_background"] is False
     assert answer.media_items[0].metadata["image_generation"]["prompt"] == prompt
+    assert answer.media_items[0].metadata["preview_before_answer"]
     for formatter in (HTMLFormatter, MarkdownFormatter):
         output = formatter().format_document(document)
         assert output.count("Image-generation prompt") == 2, "Show prompt with the activity and the captured image"
@@ -197,9 +229,12 @@ def test_returned_image_prompt_is_linked_to_exact_asset_and_not_arguments(tmp_pa
         assert 'href="artifacts/generated/file-image.png"' in output
         assert "Scene: archive robot\nLighting: warm" in output
         if formatter is HTMLFormatter:
-            assert '<script>' not in output
+            assert '<script>not executable' not in output
+            assert '&lt;script&gt;not executable&lt;/script&gt;' in output
+            assert output.index('<img src="artifacts/generated/file-image.png"') > output.index("<p>Done</p>")
         else:
             assert '```text\n' + prompt + '\n```' in output, "Markdown source may contain literal tags only inside its safe code fence"
+            assert output.index("![file-image.png](artifacts/generated/file-image.png)") < output.index("\nDone\n")
         assert "No text output was exported" not in output
 
 

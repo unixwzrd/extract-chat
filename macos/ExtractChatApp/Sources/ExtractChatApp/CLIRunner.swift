@@ -18,10 +18,9 @@ enum CLIRunner {
       --list-access            List remembered folder locations (not an access test).
       --forget-access FOLDER   Forget a saved folder grant; does not delete files.
 
-    Downloads and Documents use macOS Files & Folders privacy approval.
-    Documents access is a sandbox-exception candidate pending App Review.
-    Enable denied access in System Settings > Privacy & Security > Files & Folders.
-    Authorize other locations explicitly; normal runs never open our folder picker.
+    Downloads uses macOS Files & Folders privacy approval.
+    For Documents and other locations, use --grant-access before converting.
+    Normal conversion runs never open the app's folder picker.
     macOS itself may ask on first access. Set up access before unattended jobs.
     --output/--output-dir control destinations, independently of GUI preferences.
 
@@ -130,7 +129,7 @@ enum CLIRunner {
         }
         process.waitUntilExit()
         if process.terminationStatus != 0 && denied {
-            diagnostic("For Downloads/Documents, check System Settings > Privacy & Security > Files & Folders for Extract Chat or the terminal application macOS attributes access to. Other locations may need extract-chat --grant-access '/path/to/folder'. Filesystem permissions or other macOS protections can also deny access; no destination is changed.")
+            diagnostic("For Downloads, check System Settings > Privacy & Security > Files & Folders for Extract Chat or your terminal. For Documents and other locations, run extract-chat --grant-access '/path/to/folder' before retrying. Filesystem permissions and other macOS protections still apply.")
         }
         if process.terminationStatus != 0 && unmatched && !denied {
             diagnostic("Check the filename or pattern. If its folder has not been authorized, run extract-chat --grant-access '/path/to/folder', then retry.")

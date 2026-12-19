@@ -30,11 +30,15 @@ struct OptionsSmoke {
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
         let model = ExportModel(defaults: defaults)
+        precondition(AppLanguage.resolved(defaults: defaults, preferred: ["de-DE"]) == "de")
+        precondition(AppLanguage.resolved(defaults: defaults, preferred: ["ar"]) == "en")
+        defaults.set("ja", forKey: AppLanguage.preferenceKey)
+        precondition(AppLanguage.resolved(defaults: defaults, preferred: ["en-US"]) == "ja")
         let permissions = ConversionPermissions(defaults: defaults)
         let home = ConversionPermissions.userHome!
-        precondition(permissions.usesSystemFolderAccess(home.appendingPathComponent("Documents/Extract Chat/results")))
+        precondition(!permissions.usesSystemFolderAccess(home.appendingPathComponent("Documents/Extract Chat/results")))
         precondition(permissions.usesSystemFolderAccess(home.appendingPathComponent("Downloads/archive.lgpt")))
-        precondition(!permissions.usesSystemFolderAccess(home.appendingPathComponent("Documents-unrelated/result")))
+        precondition(!permissions.usesSystemFolderAccess(home.appendingPathComponent("Downloads-unrelated/result")))
         precondition(!permissions.usesSystemFolderAccess(home.appendingPathComponent("projects/result")))
         model.errorMessage = "Operation not permitted"
         precondition(model.hasAccessFailure)
@@ -67,11 +71,22 @@ struct OptionsSmoke {
         model.settings.overlap = "none"
         let args = model.arguments(source: input, output: URL(fileURLWithPath: "/tmp/output"))
         precondition(args.contains("--chunk-overlap-turns") && args.contains("0"))
+        precondition(model.chunkContent == "conversation" && model.chunkIncludes.isEmpty)
+        model.chunkIncludes = ["metadata", "reasoning"]
+        precondition(model.commands.contains("--chunk-include reasoning --chunk-include metadata"))
+        model.chunkContent = "transcript"
+        precondition(model.commands.contains("--chunk-content transcript") && !model.commands.contains("--chunk-include"))
+        model.settings.format = "html"
+        precondition(!model.commands.contains("--chunk") && model.chunkIncludes.count == 2)
+        model.settings.format = "both"
         model.closeOnSuccess = true
         model.adjustTimeZone = true
         model.timeZoneIdentifier = "America/Chicago"
         model.toolJSON = "raw"
         precondition(model.commands.contains("--tool-json raw"))
+        model.toolJSON = "none"
+        precondition(model.commands.contains("--tool-json none"))
+        model.toolJSON = "raw"
         model.turnIndex = true
         precondition(model.validation == nil)
         precondition(model.commands.contains("--timezone America/Chicago") && model.commands.contains("--turn-index"))
@@ -82,12 +97,21 @@ struct OptionsSmoke {
         model.adjustTimeZone = true
         model.timeZoneIdentifier = "America/Chicago"
         precondition(ExportModel.validTimeZone("UTC+05:30") && !ExportModel.validTimeZone("UTC+24:00") && !ExportModel.validTimeZone("UTC-05:60"))
+        precondition(ExportModel.timeZoneChoices.contains("America/Chicago"))
+        precondition(ExportModel.timeZoneChoices.contains("UTC+05:45") && ExportModel.timeZoneChoices.contains("UTC-03:30"))
+        precondition(ExportModel.timeZoneChoices.allSatisfy { ExportModel.validTimeZone($0) })
+        model.referenceStyle = "compact"
+        precondition(model.commands.contains("--reference-style compact"))
         precondition(model.saveSettings())
         let restored = ExportModel(defaults: defaults)
         precondition(restored.settings.chunks && restored.settings.overlap == "none")
         precondition(restored.closeOnSuccess)
         precondition(restored.adjustTimeZone && restored.turnIndex && restored.timeZoneIdentifier == "America/Chicago")
         precondition(restored.toolJSON == "raw")
+        precondition(restored.referenceStyle == "compact")
+        defaults.set("America/Chicagohhh", forKey: "display-time-zone")
+        precondition(ExportModel(defaults: defaults).timeZoneIdentifier != "America/Chicagohhh")
+        defaults.set("America/Chicago", forKey: "display-time-zone")
 
         let savedSettings = model.settings
         let rowIDs = model.files.map(\.id)
@@ -118,15 +142,15 @@ struct OptionsSmoke {
         precondition(model.files.map(\.id) == rowIDs && model.selection == Set(rowIDs))
         precondition(model.commands.contains("--format both") && model.commands.contains("--emit-tsv"))
         precondition(!model.commands.contains("--force") && !model.commands.contains("--chunk") && !model.commands.contains("--css-file"))
-        precondition(ExportModel(defaults: defaults).settings == savedSettings, "Reset must not persist before OK")
+        precondition(ExportModel(defaults: defaults).settings == savedSettings, "Reset must not persist before Extract")
         var idleQuitRequests = 0
         model.dismissConfiguration = { idleQuitRequests += 1 }
         model.cancel()
-        precondition(idleQuitRequests == 0 && model.files.isEmpty && model.cancelButtonTitle == "Quit", "Pending Cancel discards setup, stays open, and offers Quit")
-        precondition(model.settings == savedSettings, "Cancel must undo an unaccepted reset")
-        precondition(model.closeOnSuccess, "Cancel must restore the previously accepted close option")
-        precondition(model.adjustTimeZone && model.turnIndex && model.timeZoneIdentifier == "America/Chicago")
-        precondition(model.toolJSON == "raw")
+        precondition(idleQuitRequests == 1 && !model.isRunning && model.files.map(\.id) == rowIDs, "Pending Cancel must quit in one step without starting extraction or clearing the window")
+        let reopened = ExportModel(defaults: defaults)
+        precondition(reopened.settings == savedSettings, "Cancel must not save an unaccepted reset")
+        precondition(reopened.closeOnSuccess && reopened.adjustTimeZone && reopened.turnIndex)
+        precondition(reopened.timeZoneIdentifier == "America/Chicago" && reopened.toolJSON == "raw")
         model.addFiles([input])
         defaults.set("preserved", forKey: "unrelated-setting")
         defaults.set(["/not-an-authorized-test-path": Data([1, 2, 3])], forKey: "output-folder-access-v1")
@@ -135,6 +159,17 @@ struct OptionsSmoke {
         let unavailable = ExportModel(defaults: defaults)
         unavailable.addFiles([input])
         precondition(unavailable.destinationNeedsSelection && unavailable.validation?.contains("saved destination") == true)
+        let finder = ExportModel(defaults: defaults)
+        finder.addFiles([lgptInput], fromFinder: true)
+        precondition(finder.destination == nil && !finder.destinationNeedsSelection && finder.validation == nil, "Finder opens must not be blocked by an unrelated stale destination")
+        precondition(!finder.commands.contains("--output-dir") && finder.commands.contains("--managed-output"))
+        precondition(finder.saveSettings())
+        precondition(defaults.data(forKey: "destination-bookmark") == Data([0]), "Finder's beside-input default must not erase the saved destination")
+        finder.destination = cssDirectory
+        finder.addFiles([URL(fileURLWithPath: "/tmp/Unrelated.txt")], fromFinder: true)
+        precondition(finder.destination == cssDirectory, "An unsupported document must not change the destination")
+        finder.addFiles([lgptInput], fromFinder: true)
+        precondition(finder.destination == nil, "Opening a supported file in Finder must start beside the input, even when the app already has a destination")
         unavailable.clearDestination()
         precondition(!unavailable.destinationNeedsSelection && unavailable.validation == nil)
         model.resetToDefaults()
@@ -149,7 +184,7 @@ struct OptionsSmoke {
         model.files = []
         precondition(model.cancelButtonTitle == "Quit")
         model.cancel()
-        precondition(idleQuitRequests == 1, "The Quit action with an empty queue must request application exit")
+        precondition(idleQuitRequests == 2, "The Quit action with an empty queue must request application exit")
 
         let tricky = "/tmp/a'b $(not-a-command); café.zip"
         let process = Process()

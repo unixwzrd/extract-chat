@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+from itertools import chain
 import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
 
+from extract_chat.formatters.continuity import CHUNK_INCLUDES, rebase_transcript_turn, render_continuity_turn
 from extract_chat.formatters.markdown_formatter import MarkdownFormatter
 from extract_chat.schemas.render_models import RenderDocument, RenderTurn
 
@@ -18,6 +20,10 @@ ChunkStrategy = Literal["hybrid", "turn", "heading", "paragraph", "fixed"]
 
 class ChunkingError(RuntimeError):
     """Raised when requested chunk constraints cannot be satisfied."""
+
+
+class NoContinuityTurns(ChunkingError):
+    """A transcript exists but has no turns for the selected chunk content."""
 
 
 @dataclass(frozen=True)
@@ -31,8 +37,14 @@ class ChunkOptions:
     overlap_lines: int = 0
     overlap_bytes: int = 0
     upload_batch_size: int = 10
+    content: Literal["conversation", "transcript"] = "conversation"
+    include: frozenset[str] = frozenset()
 
     def validate(self) -> None:
+        if self.content not in {"conversation", "transcript"} or not self.include.issubset(CHUNK_INCLUDES):
+            raise ChunkingError("Invalid continuity chunk content selection.")
+        if self.content == "transcript" and self.include:
+            raise ChunkingError("--chunk-include cannot be used with --chunk-content transcript.")
         if not 1 <= self.max_bytes <= MAX_CHUNK_BYTES:
             raise ChunkingError(f"max_bytes must be between 1 and {MAX_CHUNK_BYTES}")
         for label, value in (("max_lines", self.max_lines), ("max_tokens", self.max_tokens)):
@@ -159,7 +171,10 @@ def _split_oversized_text(
         byte_limit = min(options.max_bytes, len(remaining.encode("utf-8")) - 1)
         prefix, suffix = _largest_utf8_prefix(remaining, byte_limit)
         while prefix and not _fits(prefix, options, token_count):
-            prefix, returned = _largest_utf8_prefix(prefix, max(1, len(prefix.encode("utf-8")) - 1))
+            shorter = len(prefix.encode("utf-8")) - 1
+            if shorter <= 0:
+                raise ChunkingError("The selected line/token limits cannot fit any content")
+            prefix, returned = _largest_utf8_prefix(prefix, shorter)
             suffix = returned + suffix
         if not prefix:
             raise ChunkingError("The selected line/token limits cannot fit any content")
@@ -168,13 +183,13 @@ def _split_oversized_text(
     return pieces
 
 
-def _header(document: RenderDocument, part: int, total: int, previous_name: str | None, next_name: str | None) -> str:
+def _header(document: RenderDocument, part: int, total: int, previous_name: str | None, next_name: str | None, *, legacy: bool) -> str:
     lines = [
         f"# {document.title or 'Chat Conversation'} — Continuity Part {part} of {total}",
         "",
-        f"**Conversation ID:** {document.conversation_id or 'unknown'}",
-        f"**Part:** {part} of {total}",
     ]
+    if legacy:
+        lines.extend([f"**Conversation ID:** {document.conversation_id or 'unknown'}", f"**Part:** {part} of {total}"])
     if previous_name:
         lines.append(f"**Previous:** `{previous_name}`")
     if next_name:
@@ -182,7 +197,7 @@ def _header(document: RenderDocument, part: int, total: int, previous_name: str 
     lines.extend(
         [
             "",
-            "> This is an ordered continuation of an earlier ChatGPT conversation. "
+            "> This is an ordered continuation of an earlier conversation. "
             "Use the overlapped context only for continuity and continue from the new content.",
             "",
             "---",
@@ -264,6 +279,7 @@ def _context_move_instructions(
         f"- Maximum final chunk size: {options.max_bytes} UTF-8 bytes, including headers and overlap\n"
         f"- Upload plan: up to {options.upload_batch_size} {upload_unit} per batch; {batch_count} total {'batch' if batch_count == 1 else 'batches'}\n\n"
         "Overlap is duplicated context for continuity, not a repeated event. A chunk may omit configured overlap when including it would exceed a selected chunk limit.\n\n"
+        "Links to local artifacts are references only. Upload any needed files separately.\n\n"
         "## Upload plan\n\n"
         + "\n".join(batch_lines)
         + "\n\n## Reconstruction requirements\n\n"
@@ -292,11 +308,23 @@ def build_markdown_chunks(
 
     options = options or ChunkOptions()
     options.validate()
-    token_count = _token_counter(options.token_encoding) if options.max_tokens else None
+    if formatter_config and formatter_config.get("tool_json") == "none":
+        # A quiet transcript must not knock out explicit tool/legacy chunk settings.
+        formatter_config = {**formatter_config, "tool_json": "readable"}
     formatter = MarkdownFormatter(formatter_config)
+    legacy = options.content == "transcript"
+    projected = (
+        (turn.turn_id, rendered)
+        for turn in document.turns
+        if (rendered := _render_turn(formatter, rebase_transcript_turn(turn)) if legacy else render_continuity_turn(formatter, turn, options.include))
+    )
+    first = next(projected, None)
+    if first is None:
+        raise NoContinuityTurns("No visible conversation turns; the transcript was saved without continuity chunks.")
+    token_count = _token_counter(options.token_encoding) if options.max_tokens else None
 
     # Reserve enough space for final navigation headers before splitting turn bodies.
-    reserve = _header(document, 999999, 999999, f"{stem}-part-999999-of-999999.md", f"{stem}-part-999999-of-999999.md")
+    reserve = _header(document, 999999, 999999, f"{stem}-part-999999-of-999999.md", f"{stem}-part-999999-of-999999.md", legacy=legacy)
     body_options = ChunkOptions(
         strategy=options.strategy,
         max_bytes=max(1, options.max_bytes - len(reserve.encode("utf-8")) - 128),
@@ -307,11 +335,10 @@ def build_markdown_chunks(
     )
 
     blocks: list[ChunkBlock] = []
-    for source_index, turn in enumerate(document.turns):
-        rendered = _render_turn(formatter, turn)
+    for source_index, (turn_id, rendered) in enumerate(chain((first,), projected)):
         fragments = _split_oversized_text(rendered, body_options, token_count)
         blocks.extend(
-            ChunkBlock(text=fragment, turn_ids=[turn.turn_id], source_index=source_index, fragment_index=index)
+            ChunkBlock(text=fragment, turn_ids=[turn_id], source_index=source_index, fragment_index=index)
             for index, fragment in enumerate(fragments)
         )
 
@@ -326,8 +353,6 @@ def build_markdown_chunks(
             current.append(block)
     if current:
         groups.append(current)
-    if not groups:
-        raise ChunkingError("No renderable conversation turns available for chunking")
 
     total = len(groups)
     filenames = [f"{stem}-part-{index:03d}-of-{total:03d}.md" for index in range(1, total + 1)]
@@ -365,6 +390,7 @@ def build_markdown_chunks(
             total,
             filenames[index - 1] if index else None,
             filenames[index + 1] if index + 1 < total else None,
+            legacy=legacy,
         )
         new_body = _join_blocks(group).rstrip() + "\n"
         overlap_body = overlap_text or _join_blocks(overlap).rstrip()
@@ -402,6 +428,8 @@ def build_markdown_chunks(
         "source_conversation_id": document.conversation_id,
         "stem": stem,
         "strategy": options.strategy,
+        "content": options.content,
+        "include": [value for value in CHUNK_INCLUDES if value in options.include],
         "limits": {
             "max_bytes": options.max_bytes,
             "absolute_max_bytes": MAX_CHUNK_BYTES,

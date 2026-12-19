@@ -146,6 +146,12 @@ def attach_native_activity(
                 target = candidate
                 continue
             queue.extend(children.get(uid, []))
+        if target is not None and activity.category == "tool_output":
+            # The visible answer is a descendant of this generated image,
+            # which appeared in the thread before the final caption/text.
+            for item in media:
+                if item.metadata.get("image_generation"):
+                    item.metadata["preview_before_answer"] = True
         if target is None:
             node = context.get_turn(activity.turn_id)
             uid = getattr(node, "parent", None)

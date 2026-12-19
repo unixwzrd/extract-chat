@@ -4,7 +4,9 @@ import re
 from datetime import datetime, timezone
 from collections import deque
 from collections.abc import Mapping, Sequence
+from html import escape
 from typing import Any, Callable, Deque, Dict, List, Tuple
+from urllib.parse import parse_qs, quote, urlsplit
 
 SHORT_SNIPPET_WORD_LIMIT = 2
 
@@ -236,15 +238,6 @@ def replace_inline_citation_markers(
 
     pattern = r"【(\d+)†L(\d+)-L(\d+)】"
 
-    last_key: tuple[int, int, int] | None = None
-    last_seq: int | None = None
-    last_pos: int | None = None
-
-    def _emit_anchor(unique_id: str | None) -> str:
-        if not unique_id:
-            return ""
-        return f'<a id="ref-source-{unique_id}"></a>'
-
     def _emit_sup(seq: int, unique_id: str | None) -> str:
         if not unique_id:
             return f'<sup>[{seq}]</sup>'
@@ -255,7 +248,6 @@ def replace_inline_citation_markers(
         )
 
     def _repl(match: re.Match[str]) -> str:
-        nonlocal last_key, last_seq, last_pos
         ref_id = int(match.group(1))
         start_line = int(match.group(2))
         end_line = int(match.group(3))
@@ -265,20 +257,8 @@ def replace_inline_citation_markers(
             if key in suppressed_keys:
                 return ""
             return match.group(0)
-        seq, unique_id, label = queue.popleft()
-        if last_key and last_key[0] == ref_id and abs(start_line - last_key[1]) <= 3 and abs(end_line - last_key[2]) <= 3:
-            if last_seq is not None and seq == last_seq:
-                return _emit_anchor(unique_id)
-            last_key = key
-            last_seq = seq
-            last_pos = match.start()
-            return _emit_sup(seq, unique_id)
-        if last_seq is not None and seq == last_seq and last_pos is not None and match.start() - last_pos < 50:
-            last_key = key
-            return _emit_anchor(unique_id)
-        last_key = key
-        last_seq = seq
-        last_pos = match.start()
+        # The bibliography groups sources, but each occurrence needs a visible return target.
+        seq, unique_id, _ = queue.popleft()
         return _emit_sup(seq, unique_id)
 
     try:
@@ -290,11 +270,60 @@ def replace_inline_citation_markers(
     return result
 
 
-def format_apa_reference_entry(info: Mapping[str, Any], html: bool) -> str:
-    """Generate a lightweight APA-style reference string."""
+def escape_reference_text(text: str, *, html: bool) -> str:
+    """Keep exported titles and excerpts inert through final Unicode cleanup."""
+    text = escape(text, quote=html).encode("ascii", "xmlcharrefreplace").decode("ascii")
+    return text if html else re.sub(r"([\\[\]\x60*_!~|])", r"\\\1", text)
+
+
+def _reference_url(value: Any) -> str:
+    text = _clean_str(value)
+    try:
+        parts = urlsplit(text)
+        if parts.scheme in {"http", "https"} and parts.hostname and not parts.username and not parts.password:
+            return quote(text, safe=":/?#[]@!$&'*+,;=%~")
+    except ValueError:
+        pass
+    return ""
+
+
+def image_proxy_purpose(value: Any) -> str:
+    """Identify the two observed kinds of exported image-proxy URL."""
+    if not isinstance(value, str):
+        return ""
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        return ""
+    if url.scheme != "https" or url.netloc.lower() != "images.openai.com" or not url.path.startswith("/static-rsc-"):
+        return ""
+    purpose = parse_qs(url.query).get("purpose")
+    return purpose[0] if purpose in (["inline"], ["fullsize"]) else ""
+
+
+def format_reference_excerpt(info: Mapping[str, Any], *, html: bool, limit: int = 240) -> str:
+    """Summarize the *exported* evidence field, without claiming it is a quotation."""
+    text = " ".join(_clean_str(info.get("text")).split())
+    if not text or info.get("is_fallback") or text == _clean_str(info.get("reference_title")):
+        return ""
+    if len(text) > limit:
+        cut = text.rfind(" ", limit // 2, limit)
+        text = text[:cut if cut >= 0 else limit].rstrip() + "…"
+    label = "Exported file excerpt" if text.startswith("[L") and _clean_str(info.get("title")).startswith("Exported file excerpt (") else "Exported source preview"
+    snippet = escape_reference_text(text, html=html)
+    if html:
+        return f'<span class="excerpt"><strong>{label}:</strong> {snippet}</span>'
+    return f"<br>**{label}:** {snippet}"
+
+
+def format_apa_reference_entry(info: Mapping[str, Any], html: bool, *, style: str = "apa") -> str:
+    """Format citation metadata without guessing missing authors or dates."""
+    url = _reference_url(info.get("url"))
+    if html:
+        url = escape(url, quote=True)
     if info.get("is_fallback"):
         fallback_text = (info.get("reference_title") or info.get("title") or info.get("text") or '').strip()
-        url = (info.get("url") or '').strip()
+        fallback_text = escape_reference_text(fallback_text, html=html)
         if html and url:
             return f"<a href=\"{url}\">{fallback_text}</a>"
         if not html and url:
@@ -317,15 +346,8 @@ def format_apa_reference_entry(info: Mapping[str, Any], html: bool) -> str:
             else:
                 title = f"Reference {ref_id}"
 
-    url = (info.get("url") or "").strip()
-    pub_date = info.get("pub_date")
-    year = _extract_year(pub_date)
-    year_fragment = f"({year})." if year else ""
-
-    # Escape pipe characters in reference titles to prevent Jekyll table interpretation
-    title = title.replace('|', '\\|')
-
     placeholder = title.startswith("Metadata missing for ref_id")
+    title = escape_reference_text(title, html=html)
     if html:
         if url:
             title_fmt = f"<a href=\"{url}\"><em>{title}</em></a>"
@@ -341,8 +363,22 @@ def format_apa_reference_entry(info: Mapping[str, Any], html: bool) -> str:
         else:
             title_fmt = title
 
-    parts = [year_fragment, title_fmt]
-    return " ".join(p.strip() for p in parts if p).strip()
+    if style == "compact" or placeholder or not url:
+        return title_fmt
+    year = _extract_year(info.get("pub_date")) or "n.d."
+    publisher = _clean_str(info.get("source_name")) or _clean_str(info.get("attribution"))
+    author_data = info.get("authors")
+    authors = [name.strip() for name in author_data if isinstance(name, str) and name.strip()] if isinstance(author_data, (tuple, list)) else []
+    punctuation = "" if raw_title.endswith((".", "?", "!")) else "."
+    date_part = f"({year})."
+    if authors:
+        byline = escape_reference_text(", ".join(authors[:-1]) + " & " + authors[-1] if len(authors) > 1 else authors[0], html=html)
+        parts = [byline + ("" if authors[-1].endswith(".") else "."), date_part, title_fmt + punctuation]
+    else:
+        parts = [title_fmt + punctuation, date_part]
+    if publisher and publisher.casefold() not in {name.casefold() for name in authors}:
+        parts.append(escape_reference_text(publisher, html=html) + ("" if publisher.endswith(".") else "."))
+    return " ".join(parts)
 
 
 def _reference_identity_from_dict(info: Mapping[str, Any]) -> tuple:

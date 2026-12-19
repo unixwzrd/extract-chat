@@ -18,6 +18,7 @@
 		EC000001000000000000000C /* ConversionPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000C /* ConversionPermissions.swift */; };
 		EC000001000000000000000D /* CLIInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000D /* CLIInstaller.swift */; };
 		EC000001000000000000000E /* CLIRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000E /* CLIRunner.swift */; };
+		EC000001000000000000000F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000F /* Localizable.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -46,6 +47,7 @@
 		EC000002000000000000000C /* ConversionPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversionPermissions.swift; sourceTree = "<group>"; };
 		EC000002000000000000000D /* CLIInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIInstaller.swift; sourceTree = "<group>"; };
 		EC000002000000000000000E /* CLIRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIRunner.swift; sourceTree = "<group>"; };
+		EC000002000000000000000F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		EC0000030000000000000001 /* ExtractChatApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ExtractChatApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EC0000040000000000000001 /* ExtractChatApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ExtractChatApp.entitlements; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -83,6 +85,7 @@
 				EC000002000000000000000C /* ConversionPermissions.swift */,
 				EC000002000000000000000D /* CLIInstaller.swift */,
 				EC000002000000000000000E /* CLIRunner.swift */,
+				EC000002000000000000000F /* Localizable.xcstrings */,
 				EC0000040000000000000001 /* ExtractChatApp.entitlements */,
 			);
 			name = ExtractChatApp;
@@ -140,6 +143,11 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				es,
+				fr,
+				de,
+				ja,
+				"zh-Hans",
 				Base,
 			);
 			mainGroup = EC0000200000000000000001;
@@ -159,6 +167,7 @@
 			files = (
 				EC0000010000000000000009 /* LICENSE in Resources */,
 				EC000001000000000000000A /* Assets.xcassets in Resources */,
+				EC000001000000000000000F /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -318,7 +327,7 @@
 				CODE_SIGN_ENTITLEMENTS = ExtractChatApp.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = 69H57JTW3S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -342,7 +351,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = ai.unixwzrd.ExtractChat;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -358,7 +367,7 @@
 				CODE_SIGN_ENTITLEMENTS = ExtractChatApp.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = 69H57JTW3S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -382,7 +391,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = ai.unixwzrd.ExtractChat;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

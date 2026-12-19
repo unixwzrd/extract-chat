@@ -23,6 +23,8 @@ class ReferenceEntry:
     text: str = ""
     pub_date: Optional[str] = None
     attribution: str = ""
+    source_name: str = ""
+    authors: tuple[str, ...] = ()
     is_fallback: bool = False
     source_label: str = ""
     skip_citation: bool = False
@@ -58,17 +60,17 @@ class ReferenceEntry:
             attribution = _clean_str(data.get("attribution"))
             if attribution:
                 self.attribution = attribution
+        if not self.source_name:
+            self.source_name = _clean_str(data.get("source_name"))
+        authors = data.get("authors")
+        if not self.authors and isinstance(authors, list):
+            self.authors = tuple(name.strip() for name in authors if isinstance(name, str) and name.strip())
 
-        # Set reference_title: use source_label if available, otherwise use title
+        # A local file can have a source label without a public URL or an excerpt.
+        if not self.source_label:
+            self.source_label = _clean_str(data.get("source_label"))
         if not self.reference_title:
-            source_label = _clean_str(data.get("source_label"))
-            if source_label:
-                self.reference_title = source_label
-            elif self.title:
-                self.reference_title = self.title
-        # Also update reference_title if source_label is provided and we don't have one yet
-        if data.get("source_label") and not self.reference_title:
-            self.reference_title = _clean_str(data.get("source_label"))
+            self.reference_title = self.source_label or self.title
 
     def to_payload(self, *, turn_prefix: int, occurrence_index: int = 0) -> Dict[str, Any]:
         ref_id, start_line, end_line = self.key
@@ -85,6 +87,8 @@ class ReferenceEntry:
             "text": self.text,
             "pub_date": self.pub_date,
             "attribution": self.attribution,
+            "source_name": self.source_name,
+            "authors": self.authors,
             "is_fallback": self.is_fallback,
             "source_label": self.source_label,
             "skip_citation": self.skip_citation,
@@ -428,7 +432,7 @@ class CitationProcessor:
 
         for raw in content_refs or []:
             entry = _to_dict(raw)
-            if not entry or entry.get("invalid"):
+            if not entry or entry.get("invalid") or entry.get("type") == "image_group":
                 continue
             yield entry
 
@@ -453,6 +457,8 @@ class CitationProcessor:
                         "pub_date": item_dict.get("pub_date"),
                         "attribution": item_dict.get("attribution", ""),
                         "source_label": item_dict.get("source_label", ""),
+                        "source_name": item_dict.get("source_name", ""),
+                        "authors": item_dict.get("authors"),
                     }
         return {
             "title": entry.get("title", ""),
@@ -461,6 +467,8 @@ class CitationProcessor:
             "pub_date": entry.get("pub_date"),
             "attribution": entry.get("attribution", ""),
             "source_label": entry.get("source_label", ""),
+            "source_name": entry.get("source_name", ""),
+            "authors": entry.get("authors"),
         }
 
     # ------------------------------------------------------------------
@@ -572,7 +580,7 @@ class CitationProcessor:
 
     def _propagate_ref_metadata(self, refs_by_key: Dict[MarkerKey, ReferenceEntry]) -> None:
         """Ensure every reference entry has baseline bibliographic data across identical ref_ids."""
-        fields = ["title", "url", "text", "attribution", "pub_date", "source_label"]
+        fields = ["title", "url", "text", "attribution", "pub_date", "source_label", "source_name", "authors"]
         best_by_ref: Dict[int, Dict[str, Any]] = {}
 
         for entry in refs_by_key.values():

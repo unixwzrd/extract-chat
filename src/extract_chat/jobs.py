@@ -18,8 +18,14 @@ from extract_chat.chunking import ChunkOptions
 from extract_chat.cli import convert_file
 from extract_chat.progress import report, reporting
 from extract_chat.display_time import resolve_timezone
+from extract_chat.formatters.activity_details import TOOL_JSON_MODES
+from extract_chat.i18n import UserFacingError, display_exception, tr
 
 RESULT_MARKER = ".extract-chat-result.json"
+
+
+class ResultOverwriteError(UserFacingError):
+    """A destination is not safe to replace."""
 
 
 @dataclass(frozen=True)
@@ -36,11 +42,14 @@ class ConversionOptions:
     timezone: str = "local"
     turn_index: bool = False
     tool_json: str = "readable"
+    reference_style: str = "apa"
 
     def validate(self) -> None:
         resolve_timezone(self.timezone)
-        if self.tool_json not in {"readable", "pretty", "raw"}:
-            raise ValueError("Tool JSON display must be readable, pretty, or raw.")
+        if self.tool_json not in TOOL_JSON_MODES:
+            raise ValueError("Tool JSON display must be readable, pretty, raw, or none.")
+        if self.reference_style not in {"apa", "compact"}:
+            raise ValueError("Reference style must be apa or compact.")
         if self.format not in {"markdown", "html", "both"}:
             raise ValueError("Queued conversions support markdown, html, or both; use single-file mode for Jekyll.")
         if self.chunk_options:
@@ -59,6 +68,7 @@ class ConversionOptions:
             emit_tsv=self.emit_tsv, media_index=self.media_index, verbose=self.verbose,
             timezone=self.timezone, turn_index=self.turn_index,
             tool_json=self.tool_json,
+            reference_style=self.reference_style,
             schema_warning_detail=self.schema_warning_detail, log_file=None,
             gh_file_schema_issue=False, gh_repo="unixwzrd/extract-chat",
             jekyll_turn_id=None, jekyll_base_slug=None, jekyll_layout="page", jekyll_reference_title="References",
@@ -73,29 +83,65 @@ def resolve_inputs(values: list[str]) -> list[Path]:
         expanded = os.path.expanduser(value)
         matches = [expanded] if Path(expanded).exists() else sorted(glob.glob(expanded, recursive="**" in expanded))
         if not matches:
-            raise ValueError(f"Input or pattern has no matches: {value}")
+            raise UserFacingError("Input or pattern has no matches: {path}", path=value)
         for match in matches:
             path = Path(match).resolve()
             if not path.is_file() or path.suffix.lower() not in ARCHIVE_SUFFIXES | {".json"}:
-                raise ValueError(f"Unsupported input (expected JSON, LGPT or ZIP): {match}")
+                raise UserFacingError("Unsupported input (expected JSON, LGPT or ZIP): {path}", path=match)
             if path not in seen:
                 result.append(path)
                 seen.add(path)
     return result
 
 
+def _is_finder_metadata(path: Path) -> bool:
+    if path.name != ".DS_Store":
+        return False
+    try:
+        with path.open("rb") as stream:
+            return stream.read(8) == b"\x00\x00\x00\x01Bud1"
+    except OSError:
+        return False
+
+
 def validate_owned_result(destination: Path) -> None:
     """Only replace an intact managed result, never unrelated/additional files."""
     if destination.is_symlink() or not destination.is_dir():
-        raise ValueError(f"Refusing to replace an unmanaged output: {destination}")
+        raise ResultOverwriteError("Refusing to replace an unmanaged output: {path}", path=destination)
     marker = destination / RESULT_MARKER
     if marker.is_symlink() or not marker.is_file():
-        raise ValueError(f"Refusing to replace a folder without an Extract Chat result marker: {destination}")
+        raise ResultOverwriteError("Refusing to replace a folder without an Extract Chat result marker: {path}", path=destination)
     metadata = json.loads(marker.read_text(encoding="utf-8"))
-    current = {str(path.relative_to(destination)) for path in destination.rglob("*") if path.is_file() and path != marker}
-    directories = {str(path.relative_to(destination)) for path in destination.rglob("*") if path.is_dir()}
-    if any(path.is_symlink() for path in destination.rglob("*")) or metadata.get("producer") != "extract-chat" or current != set(metadata.get("files", [])) or directories != set(metadata.get("directories", [])):
-        raise ValueError(f"Refusing to replace a result with unrecognized or additional files: {destination}")
+    if metadata.get("producer") != "extract-chat":
+        raise ResultOverwriteError("Refusing to replace a result with an unrecognized result marker: {path}", path=destination)
+    expected_files = set(metadata.get("files", []))
+    expected_dirs = set(metadata.get("directories", []))
+    files: set[str] = set()
+    directories: set[str] = set()
+    unexpected: set[str] = set()
+    for path in destination.rglob("*"):
+        if path == marker:
+            continue
+        name = path.relative_to(destination).as_posix()
+        if path.is_symlink():
+            unexpected.add(name)
+        elif path.is_dir():
+            directories.add(name)
+        elif path.is_file():
+            if name in expected_files or not _is_finder_metadata(path):
+                files.add(name)
+        else:
+            unexpected.add(name)
+    unexpected.update((files - expected_files) | (directories - expected_dirs))
+    missing = (expected_files - files) | (expected_dirs - directories)
+    if unexpected or missing:
+        details = []
+        for label, paths in (("Unexpected", unexpected), ("Missing", missing)):
+            if paths:
+                names = ", ".join(repr(name) for name in sorted(paths)[:3])
+                details.append(f"{label}: {names}" + (f" (and {len(paths) - 3} more)" if len(paths) > 3 else ""))
+        raise ResultOverwriteError("Refusing to replace a result with unrecognized or additional files: {path}\n{details}",
+                                   path=destination, details="\n".join(details))
 
 
 def plan_destinations(sources: list[Path], options: ConversionOptions) -> list[Path]:
@@ -106,8 +152,6 @@ def plan_destinations(sources: list[Path], options: ConversionOptions) -> list[P
         root = options.output_dir.expanduser().resolve() if options.output_dir else source.parent
         destination = root / source.stem
         ordinal = 2
-        if options.force and destination.exists():
-            validate_owned_result(destination)
         while str(destination).casefold() in reserved or (destination.exists() and not options.force):
             destination = root / f"{source.stem}-{ordinal}"
             ordinal += 1
@@ -124,6 +168,7 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
     destinations = plan_destinations(sources, options)
     records: list[dict[str, Any]] = []
     for index, (source, destination) in enumerate(zip(sources, destinations)):
+        localized_failure = None
         def emit(event: dict[str, Any]) -> None:
             if sink:
                 sink({"protocol_version": 1, **event, "input": str(source), "index": index, "count": len(sources)})
@@ -143,6 +188,7 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
                     results = convert_file(str(input_json), options.arguments(staged), options.chunk_options)
                     failures = [item for item in results if item.status == "failed"]
                     if failures:
+                        localized_failure = "; ".join(item.localized_failure_message or item.failure_message or tr("Conversion failed") for item in failures)
                         raise ValueError("; ".join(item.failure_message or "Conversion failed" for item in failures))
                     report("copying-source")
                     source_copy = staged / input_json.name
@@ -165,6 +211,8 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
                             (holder / "previous").rename(destination)
                         raise
             record = {"event": "finished", "status": "completed", "output": str(destination), "warnings": sum(item.warning_count for item in results)}
+            if any("no_continuity_turns" in (item.warning_codes or []) for item in results):
+                record["notices"] = ["no_continuity_turns"]
         except KeyboardInterrupt:
             record = {"event": "finished", "status": "cancelled"}
             records.append({**record, "input": str(source)})
@@ -174,6 +222,9 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
             break
         except Exception as error:
             record = {"event": "finished", "status": "failed", "error": str(error)}
+            display = localized_failure or display_exception(error)
+            if display != str(error):
+                record["localized_error"] = display
         records.append({**record, "input": str(source)})
         emit(record)
     if sink:

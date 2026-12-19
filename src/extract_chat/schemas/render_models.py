@@ -97,6 +97,7 @@ class RenderDocument(BaseModel):
     create_time: float | None = None
     update_time: float | None = None
     default_model_slug: str | None = None
+    conversation_origin: str | None = None
     system_context: list[SystemContextEntry] = Field(default_factory=list)
     turns: list[RenderTurn] = Field(default_factory=list)
     schema_diagnostics: SchemaDiagnostics = Field(default_factory=SchemaDiagnostics)

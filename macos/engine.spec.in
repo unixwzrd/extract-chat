@@ -2,13 +2,19 @@
 import os
 from pathlib import Path
 from importlib.metadata import version
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 root = Path(os.environ["EXTRACT_CHAT_SOURCE_ROOT"])
 identity = os.environ.get("EXTRACT_CHAT_SIGN_IDENTITY") or None
 datas = [(str(root / "build/macos-qualification/tokenizer-cache"), "tokenizer-cache"),
          (str(Path(SPECPATH) / "default.css"), "."),
          (str(root / "build/macos-qualification/audit-compatible/THIRD-PARTY-NOTICES.txt"), ".")]
+datas += collect_data_files("latex2mathml", includes=["unimathsymbols.txt"])
+package = root / "src/extract_chat"
+datas += [(str(package / "vendor" / name), "extract_chat/vendor")
+          for name in ("chart.umd.js", "Chart.js-LICENSE.txt")]
+datas += [(str(catalog), str(Path("extract_chat") / catalog.relative_to(package).parent))
+          for catalog in sorted(package.glob("locale/*/LC_MESSAGES/extract_chat.mo"))]
 for package in ("unicodefix", "mdformat", "mdformat-gfm", "mdformat-frontmatter"):
     datas += copy_metadata(package)
 analysis = Analysis([str(root / "src/extract_chat/cli.py")], pathex=[str(root / "src")],

@@ -87,6 +87,39 @@ def test_force_only_managed_results(tmp_path: Path) -> None:
         run_jobs([file], ConversionOptions(output_dir=root, force=True))
 
 
+def test_force_allows_only_regular_finder_metadata(tmp_path: Path) -> None:
+    file = source(tmp_path, "input.json")
+    options = ConversionOptions(force=True, chunk_options=ChunkOptions())
+    destination = Path(run_jobs([file], options)[0]["output"])
+    finder_metadata = b"\x00\x00\x00\x01Bud1" + b"\x00" * 32
+    finder_file = destination / ".DS_Store"
+    finder_file.write_bytes(finder_metadata)
+    chunk_dir = next(destination.glob("*-chunks"))
+    (chunk_dir / ".DS_Store").write_bytes(finder_metadata)
+    original = file.read_bytes()
+    record = run_jobs([file], options)[0]
+    assert record["status"] == "completed" and Path(record["output"]) == destination
+    assert file.read_bytes() == original
+
+    finder_file.write_bytes(b"user data")
+    with pytest.raises(ValueError, match="additional"):
+        run_jobs([file], options)
+    assert finder_file.read_bytes() == b"user data"
+    finder_file.unlink()
+
+    outside = tmp_path / "retained-metadata"
+    outside.write_bytes(finder_metadata)
+    finder_file.symlink_to(outside)
+    with pytest.raises(ValueError, match="additional"):
+        run_jobs([file], options)
+    assert finder_file.is_symlink() and outside.read_bytes() == finder_metadata
+    finder_file.unlink()
+    finder_file.mkdir()
+    with pytest.raises(ValueError, match="additional"):
+        run_jobs([file], options)
+    assert finder_file.is_dir()
+
+
 def test_bad_file_does_not_discard_other_results(tmp_path: Path) -> None:
     first = source(tmp_path, "first.json")
     invalid = tmp_path / "invalid.json"
@@ -121,6 +154,21 @@ def test_cli_multi_and_structured_progress(tmp_path: Path, monkeypatch: pytest.M
     assert all(file.is_file() for file in files)
 
 
+def test_overwrite_conflict_names_unexpected_file_without_usage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    file = source(tmp_path, "input.json")
+    result = Path(run_jobs([file], ConversionOptions())[0]["output"])
+    notes = result / "My notes.txt"
+    notes.write_text("keep", encoding="utf-8")
+    capsys.readouterr()
+    monkeypatch.setattr("sys.argv", ["extract-chat", "--progress-json", "--force", "--", str(file)])
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    output = capsys.readouterr()
+    assert error.value.code == 2 and not output.out
+    assert "Unexpected: 'My notes.txt'" in output.err and "usage:" not in output.err
+    assert notes.read_text(encoding="utf-8") == "keep"
+
+
 @pytest.mark.parametrize("flags", [["--output", "single.md"], ["--artifact-dir", "artifacts"], ["--batch-dir", "."]])
 def test_cli_rejects_ambiguous_multi_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]) -> None:
     files = [source(tmp_path, "one.json"), source(tmp_path, "two.json")]
@@ -141,6 +189,23 @@ def test_explicit_managed_output_for_single_input(tmp_path: Path, monkeypatch: p
     cli.main()
     assert (tmp_path / "out" / "only" / RESULT_MARKER).is_file()
     assert not capsys.readouterr().out
+
+
+def test_managed_lgpt_defaults_to_folder_beside_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conversation = source(tmp_path, "conversation.json")
+    archives = tmp_path / "Conversation exports"
+    archives.mkdir()
+    file = archives / "Example.lgpt"
+    with zipfile.ZipFile(file, "w") as bundle:
+        bundle.write(conversation, "conversation.json")
+    original = file.read_bytes()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["extract-chat", "--managed-output", "--format", "both", "--", str(file)])
+    cli.main()
+    result = archives / "Example"
+    assert (result / RESULT_MARKER).is_file()
+    assert list(result.glob("*.md")) and list(result.glob("*.html"))
+    assert file.read_bytes() == original and not (tmp_path / "Example").exists()
 
 
 def test_zip_cancellation_leaves_source_untouched(tmp_path: Path) -> None:
@@ -164,9 +229,27 @@ def test_inactive_css_does_not_block_markdown(tmp_path: Path) -> None:
     assert options.arguments(tmp_path).css_file is None
 
 
+def test_jobs_keep_full_transcripts_when_no_visible_turns_can_be_chunked(tmp_path: Path) -> None:
+    fixture = tmp_path / "only-system.json"
+    fixture.write_text(json.dumps({
+        "title": "System only",
+        "mapping": {"root": {"id": "root", "parent": None, "children": [],
+                             "message": {"id": "root", "author": {"role": "system"}, "create_time": 100,
+                                         "content": {"content_type": "text", "parts": ["Archived system message."]}}}},
+    }), encoding="utf-8")
+    before = fixture.read_bytes()
+    record = run_jobs([fixture], ConversionOptions(chunk_options=ChunkOptions()))[0]
+    assert record["status"] == "completed", record
+    assert record["notices"] == ["no_continuity_turns"]
+    output = Path(record["output"])
+    assert list(output.glob("*.md")) and list(output.glob("*.html"))
+    assert not list(output.glob("*-chunks"))
+    assert fixture.read_bytes() == before
+
+
 def test_display_options_reach_both_formats_and_chunks(tmp_path: Path) -> None:
     file = source(tmp_path, "display.json")
-    options = ConversionOptions(output_dir=tmp_path / "out", timezone="UTC+05:30", turn_index=True, tool_json="raw", chunk_options=ChunkOptions())
+    options = ConversionOptions(output_dir=tmp_path / "out", timezone="UTC+05:30", turn_index=True, tool_json="raw", chunk_options=ChunkOptions(include=frozenset({"metadata"})))
     assert options.arguments(tmp_path).tool_json == "raw"
     record = run_jobs([file], options)[0]
     assert record["status"] == "completed", record

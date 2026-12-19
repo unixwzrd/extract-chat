@@ -69,6 +69,7 @@ cover/
 
 # Translations
 *.mo
+!src/extract_chat/locale/*/LC_MESSAGES/extract_chat.mo
 *.pot
 
 # Django stuff:

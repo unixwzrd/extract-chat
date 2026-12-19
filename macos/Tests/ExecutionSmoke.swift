@@ -28,6 +28,8 @@ struct ExecutionSmoke {
             for position in range(0, len(encoded), 7):
                 sys.stdout.buffer.write(encoded[position:position + 7])
                 sys.stdout.buffer.flush()
+        flags = sys.argv[1:sys.argv.index("--")]
+        assert "--output-dir" not in flags, "Beside-input mode must let the engine derive the parent"
         operands = sys.argv[sys.argv.index("--") + 1:]
         records = []
         for name in operands:
@@ -81,9 +83,10 @@ struct ExecutionSmoke {
         model.closeAfterSuccessfulExport = { closeRequests += 1 }
         model.closeOnSuccess = true
         precondition(model.files.isEmpty && model.destination == nil)
-        model.addFiles([inputs["bad.json"]!, inputs["café's chat.json"]!])
+        model.destination = root.appendingPathComponent("different-location")
+        model.addFiles([inputs["bad.json"]!, inputs["café's chat.json"]!], fromFinder: true)
         model.startExport()
-        model.startExport() // Duplicate OK must not start another process.
+        model.startExport() // Duplicate Extract must not start another process.
         precondition(model.cancelButtonTitle == "Cancel")
         model.addFiles([inputs["pending.json"]!])
         precondition(model.files.count == 2 && model.isRunning)
@@ -143,7 +146,7 @@ struct ExecutionSmoke {
         model.addFiles([inputs["protocol.json"]!])
         model.startExport()
         try await waitFor { !model.isRunning }
-        precondition(model.errorMessage?.contains("invalid progress event") == true)
+        precondition(model.errorMessage != nil && model.failureDetails.contains("invalid progress event"))
         precondition(closeRequests == 1 && model.showDetails, "Protocol failure must not auto-close even when rows reported completion")
         let missing = ExportModel(defaults: defaults, runner: ConversionRunner(executable: root.appendingPathComponent("missing")))
         missing.closeAfterSuccessfulExport = { closeRequests += 1 }
