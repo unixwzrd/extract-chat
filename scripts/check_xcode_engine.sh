@@ -9,7 +9,7 @@ fail() { echo "error: $*" >&2; exit 1; }
 resources="$helper/Contents/Resources/extract_chat"
 [[ -s "$resources/vendor/chart.umd.js" ]] || fail "Bundled Chart.js is missing. Rebuild the bundled helper."
 [[ -s "$resources/vendor/Chart.js-LICENSE.txt" ]] || fail "Chart.js license notice is missing. Rebuild the bundled helper."
-for locale in es fr de ja zh-Hans; do
+for locale in es fr de it ja pt zh-Hans; do
     [[ -s "$resources/locale/$locale/LC_MESSAGES/extract_chat.mo" ]] || fail "Bundled $locale engine translation is missing. Rebuild the bundled helper."
 done
 if [[ "${CODE_SIGNING_ALLOWED:-YES}" != NO && "${EXPANDED_CODE_SIGN_IDENTITY:-}" == - ]]; then

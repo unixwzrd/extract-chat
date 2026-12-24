@@ -5,7 +5,8 @@ enum AppLanguage {
     static let system = "system"
     static let supported = [
         ("en", "English"), ("es", "Español"), ("fr", "Français"),
-        ("de", "Deutsch"), ("ja", "日本語"), ("zh-Hans", "简体中文"),
+        ("de", "Deutsch"), ("it", "Italiano"), ("ja", "日本語"),
+        ("pt", "Português"), ("zh-Hans", "简体中文"),
     ]
 
     private static var resources: Bundle {
@@ -49,6 +50,8 @@ struct ConversionEvent: Decodable, Sendable {
     var completed: Int?
     var total: Int?
     var output: String?
+    var transcripts: [String: String]?
+    var batch_index: String?
     var status: String?
     var error: String?
     var localized_error: String?
@@ -88,6 +91,7 @@ private final class HelperOutput: @unchecked Sendable {
 final class ConversionRunner {
     private let executable: URL
     private var child: Process?
+    private var printTask: Task<Void, Never>?
     private var session = UUID()
     private(set) var cancellationRequested = false
     var isRunning: Bool { child != nil }
@@ -96,7 +100,7 @@ final class ConversionRunner {
         self.executable = executable ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ExtractChatEngine.app/Contents/MacOS/extract-chat")
     }
 
-    func start(arguments: [String], events: @escaping @MainActor ([ConversionEvent]) -> Void,
+    func start(arguments: [String], savePDF: Bool = false, batchIndex: Bool = false, events: @escaping @MainActor ([ConversionEvent]) -> Void,
                completion: @escaping @MainActor (Int32, String) -> Void) throws {
         guard child == nil else { throw CocoaError(.executableLoad) }
         guard FileManager.default.isExecutableFile(atPath: executable.path) else {
@@ -106,7 +110,14 @@ final class ConversionRunner {
         process.executableURL = executable
         process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "PYTHONUNBUFFERED": "1", "EXTRACT_CHAT_LANGUAGE": AppLanguage.current]
+        if batchIndex { process.environment?["EXTRACT_CHAT_INDEX_TITLE"] = AppLanguage.text("Results index") }
         let stdout = Pipe(), stderr = Pipe()
+        let replies = savePDF ? Pipe() : nil
+        if let replies {
+            process.standardInput = replies
+            process.environment?["EXTRACT_CHAT_NATIVE_PDF"] = "1"
+            _ = fcntl(replies.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        }
         process.standardOutput = stdout
         process.standardError = stderr
         let output = HelperOutput()
@@ -122,6 +133,9 @@ final class ConversionRunner {
             drained.notify(queue: .global(qos: .userInitiated)) {
                 DispatchQueue.main.async {
                     guard let self, self.session == run else { return }
+                    self.printTask?.cancel()
+                    self.printTask = nil
+                    try? replies?.fileHandleForWriting.close()
                     self.child = nil
                     let (diagnostic, invalid) = output.result
                     let message = invalid ? diagnostic + "\nThe engine returned an invalid progress event." : diagnostic
@@ -146,7 +160,7 @@ final class ConversionRunner {
                 output.diagnostic(data)
             }
         }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             defer { try? stdout.fileHandleForReading.close(); drained.leave() }
             var buffer = Data()
             func decode(_ line: Data) -> ConversionEvent? {
@@ -173,7 +187,24 @@ final class ConversionRunner {
                 if buffer.count > 8 * 1024 * 1024 { output.invalidEvent(); buffer.removeAll() }
                 if !batch.isEmpty {
                     let delivered = batch
-                    DispatchQueue.main.async { events(delivered) }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.session == run else { return }
+                        events(delivered)
+                        if let replies, let request = delivered.first(where: { $0.event == "print-pdf" }) {
+                            self.printTask = Task {
+                                var reply = "ok"
+                                do {
+                                    guard let path = request.output, let input = request.input else { throw CocoaError(.fileReadInvalidFileName) }
+                                    try await TranscriptPDF().save(html: URL(fileURLWithPath: path), blocks: URL(fileURLWithPath: input))
+                                } catch {
+                                    reply = AppLanguage.format("Could not save PDF: %@", error.localizedDescription)
+                                }
+                                guard !Task.isCancelled else { return }
+                                let line = reply.components(separatedBy: .newlines).joined(separator: " ") + "\n"
+                                try? replies.fileHandleForWriting.write(contentsOf: Data(line.utf8))
+                            }
+                        }
+                    }
                 }
             }
             if let event = decode(buffer) { DispatchQueue.main.async { events([event]) } }
@@ -183,6 +214,7 @@ final class ConversionRunner {
     func cancel() {
         guard let child, child.isRunning, !cancellationRequested else { return }
         cancellationRequested = true
+        printTask?.cancel()
         // The Python job catches KeyboardInterrupt and unwinds its staging
         // directory before reporting cancellation. Do not kill it mid-cleanup.
         child.interrupt()

@@ -18,7 +18,8 @@
 		EC000001000000000000000C /* ConversionPermissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000C /* ConversionPermissions.swift */; };
 		EC000001000000000000000D /* CLIInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000D /* CLIInstaller.swift */; };
 		EC000001000000000000000E /* CLIRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000E /* CLIRunner.swift */; };
-		EC000001000000000000000F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000F /* Localizable.xcstrings */; };
+		EC000001000000000000000F /* Resources/Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EC000002000000000000000F /* Resources/Localizable.xcstrings */; };
+		EC0000010000000000000010 /* TranscriptPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0000020000000000000010 /* TranscriptPDF.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -47,7 +48,8 @@
 		EC000002000000000000000C /* ConversionPermissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversionPermissions.swift; sourceTree = "<group>"; };
 		EC000002000000000000000D /* CLIInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIInstaller.swift; sourceTree = "<group>"; };
 		EC000002000000000000000E /* CLIRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CLIRunner.swift; sourceTree = "<group>"; };
-		EC000002000000000000000F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
+		EC000002000000000000000F /* Resources/Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
+		EC0000020000000000000010 /* TranscriptPDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptPDF.swift; sourceTree = "<group>"; };
 		EC0000030000000000000001 /* ExtractChatApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ExtractChatApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EC0000040000000000000001 /* ExtractChatApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ExtractChatApp.entitlements; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -81,11 +83,12 @@
 				EC0000020000000000000002 /* ExportModel.swift */,
 				EC0000020000000000000003 /* ExportView.swift */,
 				EC0000020000000000000004 /* WindowSizing.swift */,
+				EC0000020000000000000010 /* TranscriptPDF.swift */,
 				EC000002000000000000000B /* ConversionRunner.swift */,
 				EC000002000000000000000C /* ConversionPermissions.swift */,
 				EC000002000000000000000D /* CLIInstaller.swift */,
 				EC000002000000000000000E /* CLIRunner.swift */,
-				EC000002000000000000000F /* Localizable.xcstrings */,
+				EC000002000000000000000F /* Resources/Localizable.xcstrings */,
 				EC0000040000000000000001 /* ExtractChatApp.entitlements */,
 			);
 			name = ExtractChatApp;
@@ -130,7 +133,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2720;
-				LastUpgradeCheck = 2720;
+				LastUpgradeCheck = 2730;
 				TargetAttributes = {
 					EC0000300000000000000001 = {
 						CreatedOnToolsVersion = 16.1;
@@ -146,7 +149,9 @@
 				es,
 				fr,
 				de,
+				it,
 				ja,
+				pt,
 				"zh-Hans",
 				Base,
 			);
@@ -167,7 +172,7 @@
 			files = (
 				EC0000010000000000000009 /* LICENSE in Resources */,
 				EC000001000000000000000A /* Assets.xcassets in Resources */,
-				EC000001000000000000000F /* Localizable.xcstrings in Resources */,
+				EC000001000000000000000F /* Resources/Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -202,6 +207,7 @@
 				EC0000010000000000000002 /* ExportModel.swift in Sources */,
 				EC0000010000000000000003 /* ExportView.swift in Sources */,
 				EC0000010000000000000004 /* WindowSizing.swift in Sources */,
+				EC0000010000000000000010 /* TranscriptPDF.swift in Sources */,
 				EC000001000000000000000B /* ConversionRunner.swift in Sources */,
 				EC000001000000000000000C /* ConversionPermissions.swift in Sources */,
 				EC000001000000000000000D /* CLIInstaller.swift in Sources */,
@@ -217,6 +223,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_ENABLE_MODULES = YES;
@@ -246,6 +253,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 69H57JTW3S;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -272,6 +280,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
 				CLANG_ENABLE_MODULES = YES;
@@ -301,6 +310,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 69H57JTW3S;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -328,7 +338,6 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
-				DEVELOPMENT_TEAM = 69H57JTW3S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
@@ -368,7 +377,6 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
-				DEVELOPMENT_TEAM = 69H57JTW3S;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;

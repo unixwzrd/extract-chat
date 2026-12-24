@@ -10,6 +10,7 @@ import pytest
 from extract_chat import cli
 from extract_chat.artifact_package import load_artifact_entries
 from extract_chat.chunking import ChunkOptions
+from extract_chat.formatters.pdf_blocks import pdf_blocks
 from extract_chat.jobs import ConversionOptions, RESULT_MARKER, resolve_inputs, run_jobs
 
 
@@ -18,6 +19,88 @@ def source(root: Path, name: str) -> Path:
     result = root / name
     shutil.copyfile(Path(__file__).parent / "fixtures" / "packaging-smoke.json", result)
     return result
+
+
+def test_pdf_requires_native_writer(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="PDF"):
+        run_jobs([source(tmp_path, "chat.json")], ConversionOptions(format="pdf"))
+
+
+@pytest.mark.parametrize("fmt", ["both", "pdf", "markdown", "html"])
+def test_portable_index_has_only_published_transcripts(tmp_path: Path, fmt: str) -> None:
+    inputs = [source(tmp_path, name) for name in ("café & #1.json", "first.json")]
+    existing = tmp_path / "Extract Chat Results.html"
+    existing.write_text("original", encoding="utf-8")
+    records = run_jobs(inputs, ConversionOptions(format=fmt), index_title="Results & <more>",
+                       pdf_writer=lambda html: html.with_suffix(".pdf").write_bytes(b"pdf"))
+    assert all(record["status"] == "completed" for record in records), records
+    index = tmp_path / records[0]["batch_index"]
+    page = index.read_text(encoding="utf-8")
+    assert existing.read_text(encoding="utf-8") == "original"
+    assert "Results &amp; &lt;more&gt;" in page and "caf%C3%A9%20%26%20%231/" in page
+    assert str(tmp_path) not in page
+    for record in records:
+        folder = Path(record["output"])
+        files = record["transcripts"]
+        assert record["batch_index"] == index.name
+        assert ("html" in files) == (fmt in {"html", "both"})
+        assert ("markdown" in files) == (fmt in {"markdown", "both"})
+        assert "pdf" in files and all((folder / name).is_file() for name in files.values())
+        if "html" in files:
+            assert '../Extract%20Chat%20Results-2.html' in (folder / files["html"]).read_text(encoding="utf-8")
+
+
+def test_batch_index_is_opt_in_and_never_spans_unrelated_roots(tmp_path: Path) -> None:
+    inputs = [source(tmp_path / name, "chat.json") for name in ("left", "right")]
+    with pytest.raises(ValueError, match="common output"):
+        run_jobs(inputs, ConversionOptions(), index_title="Results")
+    assert all("batch_index" not in record for record in run_jobs(inputs, ConversionOptions()))
+    assert not list(tmp_path.rglob("Extract Chat Results*.html"))
+
+
+@pytest.mark.parametrize("fmt", ["both", "markdown", "html", "pdf"])
+def test_pdf_is_transactional_in_each_result(tmp_path: Path, fmt: str) -> None:
+    inputs = [source(tmp_path, name) for name in ("first.json", "second.json")]
+    options = ConversionOptions(format=fmt, force=True)
+
+    def print_html(html: Path) -> None:
+        assert "<!DOCTYPE html>" in html.read_text(encoding="utf-8")
+        html.with_suffix(".pdf").write_bytes(b"test output")
+
+    results = run_jobs(inputs, options, pdf_writer=print_html)
+    for result in results:
+        assert result["status"] == "completed"
+        folder = Path(result["output"])
+        pdf, = folder.glob("*.pdf")
+        assert pdf.with_suffix(".html").exists() == (fmt in {"html", "both"})
+        assert pdf.with_suffix(".md").exists() == (fmt in {"markdown", "both"})
+        assert pdf.name in json.loads((folder / RESULT_MARKER).read_text(encoding="utf-8"))["files"]
+    failed = run_jobs(inputs, options, pdf_writer=lambda _: None)
+    assert all(job["status"] == "failed" for job in failed)
+    assert pdf.read_bytes() == b"test output"
+    assert not list(tmp_path.glob(".extract-chat-*"))
+
+
+def test_pdf_static_content_and_index() -> None:
+    blocks = pdf_blocks("""
+        <head><style>hidden</style></head><h1>Title</h1>
+        <details class="turn-index"><summary>Conversation index</summary>
+        <table><tr><td>Time</td><td>User</td></tr></table></details>
+        <article><p class="turn-metadata">Turn: <code>123</code><br>Time: UTC</p>
+        <p>Résumé &amp; 日本語</p><pre>def f():\n    pass</pre>
+        <svg viewBox="0 0 30 30"><circle r="4"/></svg>
+        <img src="artifacts/pic.png" alt="Photo"></article>
+        <details><summary>Hidden</summary>hidden</details>
+        <script>hidden</script><dialog>hidden</dialog>
+    """)
+    assert [item["text"] for item in blocks[:6]] == [
+        "Title", "Conversation index", "Time | User", "Turn: 123\nTime: UTC", "Résumé & 日本語", "def f():\n    pass"
+    ]
+    assert blocks[6]["source"].startswith("data:image/svg+xml;base64,")
+    assert blocks[7] == {"kind": "image", "text": "Photo", "source": "artifacts/pic.png"}
+    assert len(blocks) == 8
+    legend = pdf_blocks('<div class="chart-legend"><span style="color:#75a7ff">●</span> A</div>')
+    assert legend == [{"kind": "legend", "text": "● A", "legend": "75a7ff"}]
 
 
 def test_literals_patterns_and_order(tmp_path: Path) -> None:

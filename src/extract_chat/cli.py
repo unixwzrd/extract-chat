@@ -32,6 +32,7 @@ from extract_chat.chunking import CHUNK_INCLUDES, ChunkOptions, ChunkingError, N
 from extract_chat.context.document_context import DocumentContext
 from extract_chat.formatters import HTMLFormatter, MarkdownFormatter
 from extract_chat.formatters.jekyll_formatter import JekyllTurnExporter
+from extract_chat.formatters.pdf_blocks import pdf_blocks
 from extract_chat.i18n import LocalizedArgumentParser, display_exception, tr
 from extract_chat.adapters import parse_source
 from extract_chat.processors.turn_processor import TurnProcessorV2
@@ -66,6 +67,7 @@ class ExportResult:
     media_inventory_path: Path | None = None
     elapsed_seconds: float = 0.0
     localized_failure_message: str | None = None
+    title: str | None = None
 
 
 def _slugify(value: str | None) -> str:
@@ -612,6 +614,7 @@ def export_file(
                 format_name=format_name,
                 status="success_with_warnings" if warning_codes else "success",
                 output_path=output_path,
+                title=document.title,
                 schema_report_path=schema_report_path,
                 warning_count=len(diagnostics.warnings) + unavailable_count + ("no_continuity_turns" in warning_codes),
                 warning_codes=warning_codes,
@@ -926,7 +929,7 @@ def convert_file(source: str, args: argparse.Namespace, chunk_options: ChunkOpti
     return results
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(*, native_pdf: bool = False) -> argparse.ArgumentParser:
     parser = LocalizedArgumentParser(
         description=tr("Extract a conversation from JSON or a LogGPT archive (.lgpt or .zip) in chronological order (v{version}).", version=__version__),
         formatter_class=argparse.RawTextHelpFormatter,
@@ -946,7 +949,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-f",
         "--format",
-        choices=["markdown", "html", "both", "jekyll"],
+        choices=["markdown", "html", "both", "jekyll"] + (["pdf"] if native_pdf else []),
         default="markdown",
         help="Output format (default: markdown)",
     )
@@ -1086,8 +1089,11 @@ def _apply_launcher_directory(args: argparse.Namespace, directory: str | None) -
 
 
 def main() -> None:
-    parser = build_parser()
+    native_pdf = os.environ.get("EXTRACT_CHAT_NATIVE_PDF") == "1"
+    parser = build_parser(native_pdf=native_pdf)
     args = parser.parse_args()
+    if args.format == "pdf" and not args.progress_json:
+        parser.error("PDF export requires the Mac app.")
     if not args.chunk and any(value is not None for key, value in vars(args).items() if key.startswith("chunk_")):
         parser.error("Chunk options require --chunk.")
     if args.chunk and args.format not in {"markdown", "both"}:
@@ -1174,8 +1180,21 @@ def main() -> None:
             elif event.get("event") == "finished":
                 detail = event.get("localized_error") or event.get("error")
                 logger.info("%s: %s%s", event["input"], tr(event["status"]), f": {detail}" if detail else "")
+
+        def request_pdf(html: Path) -> None:
+            # Only static content crosses into the native renderer. Keep large
+            # previews off the progress pipe and out of the published result.
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=html.parent, suffix=".json") as blocks:
+                json.dump(pdf_blocks(html.read_text(encoding="utf-8")), blocks, ensure_ascii=False)
+                blocks.flush()
+                events({"protocol_version": 1, "event": "print-pdf", "output": str(html), "input": blocks.name})
+                reply = sys.stdin.readline().strip()
+            if reply != "ok":
+                raise RuntimeError(reply or "The PDF renderer stopped unexpectedly.")
+
         try:
-            records = run_jobs(sources, options, events)
+            records = run_jobs(sources, options, events, pdf_writer=request_pdf if native_pdf and args.progress_json else None,
+                               index_title=os.environ.get("EXTRACT_CHAT_INDEX_TITLE") if args.progress_json else None)
         except ResultOverwriteError as error:
             parser.exit(2, f"{parser.prog}: {tr('error:')} {display_exception(error)}\n")
         except ValueError as error:

@@ -1,6 +1,6 @@
 # Extract Chat: Xcode and App Store preparation
 
-Local staging target (December 16, 2026): Extract Chat 1.1.0 build 4. The current source tree contains substantial conversion, Claude, offline-chart, localization, and packaging changes. This is a local preparation state only; the latest App Store Connect version, review status, storefront availability, encryption-document status, pricing, and release assets have not been re-verified here. Do not infer that build 4 has been uploaded, submitted, approved, or made available. This document does not authorize uploads, review submissions, or publication.
+Source release (December 23, 2026): Extract Chat 1.1.0, build 4. The Mac app has been submitted to Apple. The GitHub tag identifies the source release only. Review status, storefront availability and pricing remain separate from this checklist.
 
 ## Current architecture
 
@@ -58,7 +58,7 @@ The November 19 system-access candidate passed 268 Python tests with one optiona
 
 A freshly identified signed host with no saved folder bookmarks converted inputs in Documents and Downloads, including caller-relative multi-file jobs launched from the home directory and an absolute-path job launched from the project directory. GUI extraction in Documents completed without the custom output-folder picker. Unauthorized default outputs failed without any app-container substitute, and synthetic originals were unchanged. These historical results apply to the November 19 candidate with its Documents exception. Requalify folder selection and bookmark reuse with the current entitlements.
 
-Private ChatGPT, refreshed Work, Hermes and Dots fixtures are retained under `/Users/mps/projects/AI-PROJECTS/GPT_Chats/consolidated/private-fixtures/extract-chat/2026-11-18`. Existing review extracts are refreshed in place under `consolidated/tmp/extract-chat-compact.yprOU0`; do not create another competing review directory or commit private contents. Prior real-source qualification preserved original JSON and all 39 captured artifacts, and matched the eight reviewed HTML/Markdown files. Missing upstream artifacts remain unavailable; do not reconstruct or fetch them merely to make tests pass.
+Keep private ChatGPT, Work, Hermes and Dots fixtures and their review extracts outside the source repository. Prior real-source qualification preserved original JSON and all 39 captured artifacts, and matched the eight reviewed HTML/Markdown files. Missing upstream artifacts remain unavailable; do not reconstruct or fetch them merely to make tests pass.
 
 Dependency and frozen-runtime audits are described in [DEPENDENCY-AUDIT.md](DEPENDENCY-AUDIT.md). The isolated environment, prepared engine, tokenizer cache, notices and detailed local logs are under ignored `build/macos-qualification/`. Keep failed dependency findings as evidence; they are distinct from the corrected shipped-runtime candidate. Never delete private fixtures, review overlays/backups, or the qualified runtime environment as incidental experiment cleanup.
 
@@ -82,7 +82,7 @@ The website is the policy source of truth; no duplicate Privacy/Terms reader or 
 
 Live unauthenticated checks on December 12, 2026 returned HTTP 200 for the support, privacy and terms URLs.
 
-The editable drafts are `html/Policies/Privacy_Extract_Chat.md` and `html/Policies/Terms_Extract_Chat.md` in `/Users/mps/projects/AI-PROJECTS/DTS-WebSite/unixwzrd.github.io`. They were staged with `published: false` and reviewed with Jekyll's `--unpublished`; check their current status before publication. Approve wording, add an effective date and verify live unauthenticated URLs before supplying release metadata. Preserve unrelated website/LogGPT edits. No deployment is authorized by this application task.
+The policy sources are `html/Policies/Privacy_Extract_Chat.md` and `html/Policies/Terms_Extract_Chat.md` in the separate `unixwzrd.github.io` website repository. Verify the live unauthenticated URLs before updating release metadata.
 
 Keep the repository MIT notice and bundled third-party notices. Website Terms explain usage rather than restricting MIT rights; App Store license-agreement metadata is a separate submission decision. Policy wording must distinguish local processing, optional support correspondence, local diagnostics and third-party folder-provider synchronization. Do not claim that local conversion eliminates every security risk or all privacy obligations.
 
@@ -99,7 +99,7 @@ Plan a consistent 2880 × 1800 set, with short captions and readable app content
 - Activity disclosures showing an exported tool call/result and image prompt, using synthetic/non-sensitive content.
 - Optional advanced-options/CLI-install view if it remains readable and adds useful information.
 
-Use only implemented features in the release being submitted; do not depict the future embedded-app/chart support as available. Exclude real conversations, names, financial data, private paths and unrelated desktop/browser chrome. Check exact pixel dimensions, aspect ratio, no transparency, clipping, caption legibility and small-thumbnail readability before upload. This is a planned asset task; no screenshots have been captured or submitted by this checklist entry.
+Show only supported charts and controls, not arbitrary embedded apps. Exclude real conversations, names, financial data, private paths and unrelated desktop/browser chrome. Check exact pixel dimensions, aspect ratio, no transparency, clipping, caption legibility and small-thumbnail readability before upload.
 
 ## Remaining release gates
 

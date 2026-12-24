@@ -82,6 +82,9 @@ struct ExecutionSmoke {
         model.dismissConfiguration = { idleQuitRequests += 1 }
         model.closeAfterSuccessfulExport = { closeRequests += 1 }
         model.closeOnSuccess = true
+        model.revealResults = true
+        var actions: [ResultAction] = []
+        model.performResultAction = { actions.append($0) }
         precondition(model.files.isEmpty && model.destination == nil)
         model.destination = root.appendingPathComponent("different-location")
         model.addFiles([inputs["bad.json"]!, inputs["café's chat.json"]!], fromFinder: true)
@@ -95,6 +98,7 @@ struct ExecutionSmoke {
         precondition(model.files.map(\.status) == ["Failed", "Completed"], "\(model.files.map(\.status))\nExpected: \(model.files.map { $0.url.resolvingSymlinksInPath().standardizedFileURL.path })\n\(eventTrace)\n\(model.status)")
         precondition(model.completedCount == 1 && model.errorMessage?.contains("Malformed") == true)
         precondition(closeRequests == 0 && model.showDetails, "Partial failure must immediately show details, never auto-close")
+        precondition(actions.isEmpty)
         precondition(model.cancelButtonTitle == "Quit", "A finished, partially failed batch can be quit")
         model.addFiles([inputs["bad.json"]!])
         precondition(model.cancelButtonTitle == "Quit", "Duplicate inputs must not prepare a new batch")
@@ -119,6 +123,7 @@ struct ExecutionSmoke {
         precondition(model.errorMessage == nil && model.status.contains("cleaned up"))
         precondition(model.cancelButtonTitle == "Quit", "A cancelled batch is finished once cleanup completes")
         precondition(closeRequests == 0 && !model.showDetails, "Cancellation must keep the app open without a failure dialog")
+        precondition(actions.isEmpty)
         let remaining = try manager.contentsOfDirectory(atPath: root.path)
         precondition(remaining.allSatisfy { !$0.hasPrefix(".extract-chat-") })
         model.files = []
@@ -127,6 +132,7 @@ struct ExecutionSmoke {
         try await waitFor { !model.isRunning }
         precondition(model.completedCount == 1 && model.errorMessage == nil)
         precondition(closeRequests == 1 && !model.showDetails)
+        precondition(actions == [.finder(model.resultURLs)])
         precondition(model.cancelButtonTitle == "Quit")
         let completedResults = model.resultURLs
         model.cancel()

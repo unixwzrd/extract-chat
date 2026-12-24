@@ -13,7 +13,7 @@ import sys
 from typing import Any
 from zipfile import BadZipFile
 
-LANGUAGES = ("en", "es", "fr", "de", "ja", "zh-Hans")
+LANGUAGES = ("en", "es", "fr", "de", "it", "ja", "pt", "zh-Hans")
 
 
 def resolve_language(environment: Mapping[str, str] | None = None) -> str:

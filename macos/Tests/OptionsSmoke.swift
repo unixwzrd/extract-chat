@@ -30,7 +30,10 @@ struct OptionsSmoke {
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
         let model = ExportModel(defaults: defaults)
+        precondition(!model.openHTML && !model.openPDF && !model.openBatchIndex && !model.revealResults)
         precondition(AppLanguage.resolved(defaults: defaults, preferred: ["de-DE"]) == "de")
+        precondition(AppLanguage.resolved(defaults: defaults, preferred: ["it-IT"]) == "it")
+        precondition(AppLanguage.resolved(defaults: defaults, preferred: ["pt-BR"]) == "pt")
         precondition(AppLanguage.resolved(defaults: defaults, preferred: ["ar"]) == "en")
         defaults.set("ja", forKey: AppLanguage.preferenceKey)
         precondition(AppLanguage.resolved(defaults: defaults, preferred: ["en-US"]) == "ja")
@@ -62,6 +65,25 @@ struct OptionsSmoke {
         precondition(model.validation == nil)
         precondition(!model.arguments(source: input, output: URL(fileURLWithPath: "/tmp/output")).contains("--chunk"))
         model.settings.chunks = true
+        for mask in 0...7 {
+            model.saveMarkdown = mask & 1 != 0
+            model.saveHTML = mask & 2 != 0
+            model.savePDF = mask & 4 != 0
+            precondition((model.validation == nil) == (mask != 0))
+            if mask == 0 { continue }
+            let selection = model.arguments(source: input, output: input.deletingLastPathComponent())
+            precondition(selection[1] == ["pdf", "markdown", "html", "both"][mask & 3])
+            precondition(selection.contains("--chunk") == (mask & 1 != 0))
+            precondition(model.commands.contains("--format") == (mask != 4))
+            if mask == 4 {
+                model.settings.useCSS = true
+                precondition(model.validation == nil && model.saveSettings())
+                let saved = ExportModel(defaults: defaults)
+                precondition(saved.pdfOnly && !saved.effectiveChunks && saved.settings.chunks)
+                model.settings.useCSS = false
+            }
+        }
+        model.savePDF = false
         model.settings.maxBytes = "invalid"
         precondition(model.validation != nil)
         model.settings.format = "html"
@@ -80,6 +102,10 @@ struct OptionsSmoke {
         precondition(!model.commands.contains("--chunk") && model.chunkIncludes.count == 2)
         model.settings.format = "both"
         model.closeOnSuccess = true
+        model.openHTML = true
+        model.openPDF = true
+        model.openBatchIndex = true
+        model.revealResults = true
         model.adjustTimeZone = true
         model.timeZoneIdentifier = "America/Chicago"
         model.toolJSON = "raw"
@@ -88,6 +114,7 @@ struct OptionsSmoke {
         precondition(model.commands.contains("--tool-json none"))
         model.toolJSON = "raw"
         model.turnIndex = true
+        model.savePDF = true
         precondition(model.validation == nil)
         precondition(model.commands.contains("--timezone America/Chicago") && model.commands.contains("--turn-index"))
         model.timeZoneIdentifier = "invalid"
@@ -106,7 +133,9 @@ struct OptionsSmoke {
         let restored = ExportModel(defaults: defaults)
         precondition(restored.settings.chunks && restored.settings.overlap == "none")
         precondition(restored.closeOnSuccess)
+        precondition(restored.openHTML && restored.openPDF && restored.openBatchIndex && restored.revealResults)
         precondition(restored.adjustTimeZone && restored.turnIndex && restored.timeZoneIdentifier == "America/Chicago")
+        precondition(restored.savePDF)
         precondition(restored.toolJSON == "raw")
         precondition(restored.referenceStyle == "compact")
         defaults.set("America/Chicagohhh", forKey: "display-time-zone")
@@ -136,7 +165,9 @@ struct OptionsSmoke {
         model.resetToDefaults()
         precondition(model.settings == ExportSettings())
         precondition(!model.closeOnSuccess)
+        precondition(!model.openHTML && !model.openPDF && !model.openBatchIndex && !model.revealResults)
         precondition(!model.adjustTimeZone && !model.turnIndex)
+        precondition(!model.savePDF)
         precondition(model.toolJSON == "readable")
         precondition(model.destination == nil && model.css == nil)
         precondition(model.files.map(\.id) == rowIDs && model.selection == Set(rowIDs))

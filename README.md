@@ -1,6 +1,6 @@
 # extract-chat
 
-![extract-chat](docs/images/extract-chat-banner.png)
+![Extract Chat: Markdown, HTML, PDF on Mac, and AI workflows](docs/images/extract-chat-banner.png)
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](#) [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE) [![Pydantic](https://img.shields.io/badge/Pydantic-2.0%2B-red)](#) [![UnicodeFix](https://img.shields.io/badge/UnicodeFix-Integrated-orange)](#)
 
@@ -23,7 +23,7 @@
   - [License](#license)
 
 
-`extract-chat` converts ChatGPT/Work, Claude, LogGPT Dots, and Hermes Desktop conversation JSON or compatible ZIP-based archives (`.lgpt` and legacy `.zip`) into readable Markdown or HTML conversation logs, with preserved citation links, local artifacts, schema diagnostics, and collapsible tool activity.
+`extract-chat` converts ChatGPT, ChatGPT Work, Claude, Dots and Hermes Desktop exports into Markdown and HTML, with citations and captured files alongside the conversation. The Mac app can also save a searchable PDF directly. Choose any combination of the three formats, including PDF alone.
 
 For Claude, use the single conversation saved by LogGPT or LogGPT Plus, not an account-wide data export. Run `extract-chat coffee.lgpt --format both --chunk --tool-json none --managed-output` to create clean HTML, Markdown and continuation files alongside the original JSON. The transcript follows the selected reply branch; alternate replies remain in the source. A partial export with omitted message bodies needs to be downloaded again. Omit `--tool-json none` to see recorded tool requests and results.
 
@@ -33,9 +33,9 @@ HTML shows TSV files as compact attachments. Select **View table** for the compl
 
 HTML previews supported static SVG drawings, native bar and line charts, and quadratic explorers with the saved slider ranges. Native charts and revenue threshold charts share the bundled Chart.js 4.4.1 (MIT), included once only on pages that need it. Other widget formats remain available as source when captured.
 
-The current local staging candidate is version 1.1.0 (macOS build 4); it has not been released or uploaded. Version 1.0.0 introduced the first native macOS application, requiring macOS 14 or later. The GUI includes a product icon, Reset to Defaults, and batch extraction through its bundled engine, with progress, cancellation and visible error/result handling. See the [release checklist](macos/APP-STORE-PREPARATION.md) for remaining qualification and known runtime-symbol warnings.
+**Version 1.1.0 (Mac build 4)** has been submitted to Apple. The [GitHub source tag](https://github.com/unixwzrd/extract-chat/tree/v1.1.0) identifies the source version, not Mac App Store availability. See the [changelog](CHANGELOG.md) for the full list of changes and the [release checklist](macos/APP-STORE-PREPARATION.md) for packaging and validation notes.
 
-The initial native macOS release is Apple Silicon-only (`arm64`). Intel/universal support is deferred until a matching engine and its native dependencies are qualified; the app's macOS minimum remains 14.
+The Mac app requires an Apple silicon Mac running macOS 14 or later. The standalone Python CLI exports Markdown, HTML and Jekyll content; direct PDF export requires the Mac app.
 
 Dots support accepts LogGPT's `loggpt.dots` version 1 JSON or ZIP using the same CLI options, including `--format both --chunk`. A dedicated adapter resolves human/Dot authorship from room membership and produces a chronological transcript. Linked task and nested reply histories are not included; their references remain in the source JSON. Packaged direct attachments link to local files. Existing ChatGPT and ChatGPT Work inputs retain their normalization and schema diagnostics.
 
@@ -53,6 +53,7 @@ It converts raw exports into:
 
 - 📄 readable Markdown (notes, archives, documentation)
 - 🌐 clean HTML (browse or share)
+- 📑 searchable PDF (save or print directly from the Mac app)
 - 🧱 structured content (Jekyll pages)
 - 🧠 AI-ready data (for embeddings, RAG, and agents)
 
@@ -64,7 +65,7 @@ And it preserves things most tools lose:
 
 ## Works with LogGPT
 
-[`LogGPT`](https://github.com/unixwzrd/LogGPT) (also on the [Mac App Store](https://apps.apple.com/us/app/loggpt/id6743342693?mt=12)) downloads your ChatGPT conversations as JSON.
+[LogGPT](https://github.com/unixwzrd/LogGPT) saves a conversation as JSON from Safari on Mac, iPhone or iPad. Claude requires LogGPT 1.5.0 or later. [App Store listing](https://apps.apple.com/us/app/loggpt/id6743342693)
 
 `extract-chat` is the next step.
 
@@ -74,11 +75,11 @@ And it preserves things most tools lose:
 2. Run `extract-chat` on the JSON or LogGPT Plus archive (`.lgpt` or legacy `.zip`)
 3. Get a clean, readable, portable transcript
 
-New LogGPT Plus artifact bundles use `.lgpt`, a standard ZIP container with the original conversation JSON, artifacts and manifest. Standalone JSON downloads remain `.json`. Extract Chat for macOS registers `.lgpt` with the Finder description **LogGPT Plus file for Extract Chat**; double-click opens the archive in the configuration queue, and OK starts extraction. Extract Chat is also an Open With choice for JSON and legacy ZIPs without replacing their existing default apps. Add Files, Finder opening, drops and the CLI all accept `.lgpt`; existing `.zip` archives remain supported and are not renamed. The extension does not bypass archive safety or source validation.
+New LogGPT Plus artifact bundles use `.lgpt`, a standard ZIP container with the original conversation JSON, artifacts and manifest. Standalone JSON downloads remain `.json`. Extract Chat for macOS registers `.lgpt` with the Finder description **LogGPT Plus file for Extract Chat**; double-click opens the archive in the configuration queue, and **Extract** starts conversion. Extract Chat is also an Open With choice for JSON and legacy ZIPs without replacing their existing default apps. Add Files, Finder opening, drops and the CLI all accept `.lgpt`; existing `.zip` archives remain supported and are not renamed. The extension does not bypass archive safety or source validation.
 
-With **LogGPT Plus**, you can also download all media (images, audio, files), and `extract-chat` will automatically link that media into the output. Version 0.7.0 adds support for generated files and uploaded attachments captured from ChatGPT Work conversations.
+With the optional **LogGPT Plus** upgrade, you can include available uploads and generated files in the same archive. Extract Chat links captured files to their turns. A reference in JSON alone cannot restore a missing attachment.
 
-Together, they form a complete local archive + processing pipeline for ChatGPT data.
+To continue in a fresh Claude or ChatGPT conversation, choose **Create continuity chunks for a new conversation**. Extract Chat writes `context-move-instructions.md` alongside the numbered Markdown files. Follow its upload plan and attach any needed files separately.
 
 ## Where this fits (AI / ML workflows)
 
@@ -145,7 +146,11 @@ result-folder/
 
 Re-run the retained named JSON with different options to regenerate the transcript. Artifact discovery checks adjacent `artifacts/` or legacy `media/` plus their manifests first, then the older `<JSON-stem>/` package layout. Only artifacts and package manifests are copied; previous renders, inventories, chunks and unrelated sibling files are not copied into a new result. Existing manifest paths are adjusted for the new result location without changing original JSON or artifact bytes. No normalized conversation JSON or JSON-mode comparison directories are required. Empty derived-table directories are not created.
 
-The macOS app exposes **Include conversation index** and **Use a specific time zone** in Output. Both are off initially; without an override, timestamps use this Mac’s local zone, including the offset appropriate to each date. These options apply to Markdown/HTML; continuity chunks use the same display timezone. Context is rendered only when profile/instruction fields actually exist in the export. A missing context section does not imply that private account settings were recovered.
+The macOS app exposes **Include conversation index** and **Use a specific time zone** in Output. Both are off initially; without an override, timestamps use this Mac’s local zone, including the offset appropriate to each date. These options apply to Markdown, HTML and PDF; continuity chunks use the same display timezone. Context is rendered only when profile/instruction fields actually exist in the export. A missing context section does not imply that private account settings were recovered.
+
+Under **Output → Format** in the Mac app, select **PDF** alone or alongside Markdown and HTML. PDF alone saves one searchable PDF transcript per conversation, without an HTML transcript, Markdown transcript or continuity chunks. The result folder still includes the source JSON and captured artifacts. **Include conversation index** adds the index to the PDF. The app renders locally with page numbers and supported image and chart previews. Interactive controls and custom CSS remain HTML-only. For a PDF of the browser layout, print the HTML from Safari. The command-line preview covers only the selected non-PDF formats.
+
+Under **Output → After extraction**, choose whether to open a single HTML transcript in the default browser, open a PDF in Preview, or reveal result folders in Finder. For multiple inputs, the individual opening options are replaced by a separate **Save and open one HTML results index** option. It creates `Extract Chat Results.html` in the shared destination, numbering the filename if necessary, even when the only transcript format is PDF. The index links to each requested transcript; each HTML transcript links back. Keep the index and its result folders together when moving them. Automatic opening is off by default, remembered when you select Extract, and skipped after cancellation or a failed conversion. These actions are Mac app preferences, not part of the copied CLI command.
 
 **Advanced options → Transcript → Tool Payload Display** controls recorded activity in HTML and Markdown. **None** (`--tool-json none`) hides tool calls, results, reasoning, and diagnostic disclosures while keeping visible messages, references, rendered widgets, and artifacts. JSON written as part of a visible message and the retained source JSON are unchanged. The other modes are **Readable view + captured payload** (`readable`, default), **Indented JSON** (`pretty`), and **Captured payload only** (`raw`). Continuity chunks keep their own content settings; if tools are included when the transcript is set to None, chunks use the readable payload display.
 
@@ -180,7 +185,7 @@ pip install "git+https://github.com/unixwzrd/extract-chat.git"
 If you want a specific release:
 
 ```bash
-pip install "git+https://github.com/unixwzrd/extract-chat.git@v1.0.0"
+pip install "git+https://github.com/unixwzrd/extract-chat.git@v1.1.0"
 ```
 
 If you prefer to clone the repository first:
@@ -269,7 +274,7 @@ Every final Markdown part is measured after headers and overlap are added and ma
 
 Every chunk directory includes `context-move-instructions.md`, generated from the actual bundle metadata. It records the chunk count, ordered filenames, boundary strategy, overlap mode, size ceiling, and upload batches so the transcript can be transferred into a fresh model context without editing a hand-written prompt. The upload plan defaults to 10 conversation chunks per batch and can be changed with `--chunk-upload-batch-size FILES`.
 
-On macOS, **Extract Chat → Settings… (⌘,)** lets you choose the app language for the next launch. The terminal CLI follows its locale unless you set `EXTRACT_CHAT_LANGUAGE` to `en`, `es`, `fr`, `de`, `ja`, or `zh-Hans`. Language settings localize the app/CLI interface, diagnostics, HTML page language, and reading-view navigation; they do not translate conversation text, filenames, or chunk instructions.
+On macOS, **Extract Chat → Settings… (⌘,)** lets you choose the app language for the next launch. The terminal CLI follows its locale unless you set `EXTRACT_CHAT_LANGUAGE` to `en`, `es`, `fr`, `de`, `it`, `ja`, `pt`, or `zh-Hans`. Language settings localize the app/CLI interface, diagnostics, HTML page language, and reading-view navigation; they do not translate conversation text, filenames, or chunk instructions.
 
 The native macOS front end lives in `macos/ExtractChatApp`; see
 `macos/README.md` for development and helper-bundling details.
@@ -368,7 +373,7 @@ For the fuller command reference and deeper examples, use:
 
 ## Support
 
-For the currently staged 1.1.0 candidate, use the working source tree and [changelog](CHANGELOG.md); no 1.1.0 tag or release exists yet. Report bugs through [GitHub Issues](https://github.com/unixwzrd/extract-chat/issues), including the app/CLI version, macOS or other host OS version, input source (ChatGPT/Work, Claude, Dots or Hermes), file type, selected options and sanitized error text. Prefer a small synthetic reproducer. Do not post private conversation exports, credentials, signed download URLs or personal filesystem paths in public issues. The [product support page](https://unixwzrd.ai/projects/extract-chat/) is the native app's stable support entry point.
+For version 1.1.0, see the [source tag](https://github.com/unixwzrd/extract-chat/tree/v1.1.0) and [changelog](CHANGELOG.md). Report bugs through [GitHub Issues](https://github.com/unixwzrd/extract-chat/issues), including the app/CLI version, macOS or other host OS version, input source (ChatGPT/Work, Claude, Dots or Hermes), file type, selected options and sanitized error text. Prefer a small synthetic reproducer. Do not post private conversation exports, credentials, signed download URLs or personal filesystem paths in public issues. The [product support page](https://unixwzrd.ai/projects/extract-chat/) is the native app's stable support entry point.
 
 ## Contributing
 

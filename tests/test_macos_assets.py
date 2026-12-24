@@ -48,10 +48,12 @@ def test_css_viewer_uses_a_build_generated_engine_stylesheet() -> None:
 
 
 def test_xcode_engine_guard_requires_chart_and_all_engine_locales() -> None:
+    info = plistlib.loads((ROOT / "macos/ExtractChatApp/Info.plist").read_bytes())
+    assert info["CFBundleDevelopmentRegion"] == "$(DEVELOPMENT_LANGUAGE)"
     checker = (ROOT / "scripts/check_xcode_engine.sh").read_text(encoding="utf-8")
     assert '"$resources/vendor/chart.umd.js"' in checker
     assert '"$resources/vendor/Chart.js-LICENSE.txt"' in checker
-    for locale in ("es", "fr", "de", "ja", "zh-Hans"):
+    for locale in ("es", "fr", "de", "it", "ja", "pt", "zh-Hans"):
         assert locale in checker
     spec = (ROOT / "macos/engine.spec.in").read_text(encoding="utf-8")
     assert '"chart.umd.js", "Chart.js-LICENSE.txt"' in spec
@@ -68,12 +70,16 @@ def test_package_and_app_versions_agree() -> None:
 
 def test_app_signing_defaults_select_a_development_team() -> None:
     project = (ROOT / "macos/ExtractChatApp/ExtractChatApp.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
-    configurations = [block for block in re.findall(r"buildSettings\s*=\s*\{(.*?)\};", project, re.DOTALL) if "PRODUCT_BUNDLE_IDENTIFIER = ai.unixwzrd.ExtractChat;" in block]
-    assert len(configurations) == 2
-    for configuration in configurations:
+    # Xcode can move a shared team from both target configurations to their project defaults.
+    settings = re.findall(r"buildSettings\s*=\s*\{(.*?)\};\s*name = (Debug|Release);", project, re.DOTALL)
+    defaults = {name: block for block, name in settings if "PRODUCT_BUNDLE_IDENTIFIER" not in block}
+    targets = {name: block for block, name in settings if "PRODUCT_BUNDLE_IDENTIFIER = ai.unixwzrd.ExtractChat;" in block}
+    assert set(targets) == {"Debug", "Release"}
+    for name, configuration in targets.items():
         assert 'CODE_SIGN_IDENTITY = "Apple Development";' in configuration
         assert "CODE_SIGN_STYLE = Automatic;" in configuration
-        assert re.search(r"DEVELOPMENT_TEAM = [A-Z0-9]+;", configuration)
+        team_source = configuration if "DEVELOPMENT_TEAM =" in configuration else defaults[name]
+        assert re.search(r"DEVELOPMENT_TEAM = [A-Z0-9]+;", team_source)
 
 
 def test_entitlements_navigator_reference_matches_the_signing_input() -> None:

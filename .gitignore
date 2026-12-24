@@ -203,6 +203,8 @@ AGENTS.md
 /local-artifacts/
 /backup/
 /validation/
+# Working App Store captures; publish only selected, reviewed artwork.
+/docs/images/Screnshots/
 *.xcactivitylog
 *.trace/
 

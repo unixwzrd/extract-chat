@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.1.0 — staging candidate (not released)
+## 2026-12-23 — 1.1.0
+
+GitHub source/support tag: `v1.1.0`. The Mac app (build 4) has been submitted to Apple. This tag does not indicate App Store approval or availability.
+
+- Optionally open a finished transcript in the default browser or Preview, reveal results in Finder, or open a single linked results index for a batch.
+
+- Select Markdown, HTML and PDF independently in the Mac app. Export a searchable PDF by itself or alongside either or both other formats, including in batches. PDF-only exports retain the source and captured artifacts without publishing an intermediate HTML transcript.
 
 - Open captured TSV files from compact cards in an offline reader with one record per line and sticky column headings. CSV previews scroll within the turn, with labeled samples for longer files. Click the filename for the original.
 
@@ -26,7 +32,7 @@
 - Put the continuity switch and options together, and make section headings, instructions and command previews easier to read.
 - Make the display time zone a selection-only menu with named zones and fixed UTC offsets.
 - Default continuity chunks to visible messages and concise file references. Add opt-ins for citations, image-generation prompts, tools, reasoning, and metadata; use `--chunk-content transcript` for the previous rendering.
-- Add macOS App Language settings and bundled UI and engine translations for English, Spanish, French, German, Japanese, and Simplified Chinese. Conversation text, filenames, and continuity chunks remain unchanged; HTML reading-view chrome follows the selected locale.
+- Add macOS App Language settings and bundled UI and engine translations for English, Spanish, French, German, Italian, Japanese, Portuguese, and Simplified Chinese. Conversation text, filenames, and continuity chunks remain unchanged; HTML reading-view chrome follows the selected locale.
 - Localize the standalone HTML reading-view navigation and turn-count labels for Spanish, French, German, Japanese, and Simplified Chinese; use an unambiguous ISO date in the reading header.
 
 - Show static previews for supported exported assistant layouts and SVG diagrams, with inert source disclosures for supported and unsupported layouts. Do not execute archived scripts or fetch widget dependencies.

@@ -52,7 +52,7 @@ struct ExportView: View {
                             TableColumn(AppLanguage.text("Progress")) { row in
                                 if let progress = row.progress { ProgressView(value: progress) }
                                 else if row.active { ProgressView().controlSize(.small) }
-                                else { Text("—").foregroundStyle(.secondary) }
+                                else { Text(verbatim: "—").foregroundStyle(.secondary) }
                             }.width(110)
                         }
                         .frame(height: 140)
@@ -82,7 +82,14 @@ struct ExportView: View {
                                         Button(AppLanguage.text("Choose Folder…"), action: model.chooseDestination)
                                         Button(AppLanguage.text("Clear"), action: model.clearDestination).disabled(model.destination == nil && !model.destinationNeedsSelection)
                                     }
-                                    Picker(AppLanguage.text("Format"), selection: $model.settings.format) { Text("Markdown").tag("markdown"); Text("HTML").tag("html"); Text(AppLanguage.text("Both")).tag("both") }.pickerStyle(.segmented)
+                                    HStack(spacing: 16) {
+                                        Text(AppLanguage.text("Format"))
+                                        Toggle("Markdown", isOn: $model.saveMarkdown).accessibilityIdentifier("save-markdown")
+                                        Toggle("HTML", isOn: $model.saveHTML).accessibilityIdentifier("save-html")
+                                        Toggle("PDF", isOn: $model.savePDF)
+                                            .accessibilityIdentifier("save-pdf")
+                                            .help(AppLanguage.text("Save one PDF per conversation in its result folder."))
+                                    }.toggleStyle(.checkbox)
                                     Toggle(AppLanguage.text("Include conversation index"), isOn: $model.turnIndex)
                                     HStack {
                                         Toggle(AppLanguage.text("Use a specific time zone"), isOn: $model.adjustTimeZone)
@@ -91,16 +98,29 @@ struct ExportView: View {
                                     guidance("Times default to this Mac’s local zone. Choose America/Chicago for CST/CDT, UTC, or a fixed offset such as UTC+05:30. Original timestamps and filenames are unchanged.")
                                     Toggle(AppLanguage.text("Overwrite previous managed results"), isOn: $model.settings.overwrite)
                                     guidance("Otherwise a numbered result folder is created. Original input files are never replaced.")
-                                    Toggle(AppLanguage.text("Close on successful completion"), isOn: $model.closeOnSuccess)
-                                        .help(AppLanguage.text("Quit Extract Chat after every file succeeds. Failures and cancellations keep the app open. Remembered when you select Extract."))
+                                    Divider()
+                                    Text(AppLanguage.text("After extraction")).font(.headline)
+                                    if model.files.count > 1 {
+                                        Toggle(AppLanguage.text("Save and open one HTML results index in the default browser"), isOn: $model.openBatchIndex)
+                                            .accessibilityIdentifier("open-batch-index")
+                                    } else {
+                                        ViewThatFits(in: .horizontal) {
+                                            HStack(spacing: 18) { documentActions }
+                                            VStack(alignment: .leading, spacing: 8) { documentActions }
+                                        }
+                                    }
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 18) { completionActions }
+                                        VStack(alignment: .leading, spacing: 8) { completionActions }
+                                    }
                                 }.padding(6)
                             }
                             optionGroup("Continuity Chunks") {
-                                Toggle(AppLanguage.text("Create continuity chunks for a new conversation"), isOn: $model.settings.chunks)
-                                    .disabled(model.settings.format == "html")
+                                Toggle(AppLanguage.text("Create continuity chunks for a new conversation"), isOn: Binding(get: { model.effectiveChunks }, set: { model.settings.chunks = $0 }))
+                                    .disabled(!model.saveMarkdown)
                                     .accessibilityIdentifier("continuity-enabled")
-                                if model.settings.format == "html" {
-                                    guidance("Chunks require Markdown or Both. Saved chunk settings are retained but inactive.")
+                                if !model.saveMarkdown {
+                                    guidance("Chunks require Markdown. Saved chunk settings are retained but inactive.")
                                 } else if model.effectiveChunks {
                                     DisclosureGroup(AppLanguage.text("Chunk options"), isExpanded: $showChunkOptions) {
                                         chunkOptions.padding(.top, 8)
@@ -133,14 +153,14 @@ struct ExportView: View {
                                     }
                                     optionGroup("HTML Styling") {
                                         HStack {
-                                            Toggle(AppLanguage.text("Custom HTML styling"), isOn: $model.settings.useCSS)
+                                            Toggle(AppLanguage.text("Custom HTML styling"), isOn: Binding(get: { model.saveHTML && model.settings.useCSS }, set: { model.settings.useCSS = $0 }))
                                                 .help(AppLanguage.text("Apply a stylesheet to HTML only."))
                                             Text(model.css?.lastPathComponent ?? AppLanguage.text("No CSS selected")).foregroundStyle(.secondary)
                                             Spacer()
                                             Button(AppLanguage.text("Choose CSS…"), action: model.chooseCSS)
                                             Button(AppLanguage.text("View CSS…"), action: model.viewCSS)
                                                 .help(AppLanguage.text("View, copy or save the stylesheet currently selected for HTML output."))
-                                        }.disabled(model.settings.format == "markdown")
+                                        }.disabled(!model.saveHTML)
                                     }
                                     optionGroup("Diagnostics") {
                                         HStack {
@@ -157,19 +177,27 @@ struct ExportView: View {
                         GroupBox {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
-                                    Text(AppLanguage.text("Equivalent command(s)")).font(.headline)
+                                    if model.pdfOnly {
+                                        Text(model.commands).foregroundStyle(.secondary)
+                                    } else {
+                                        Text(AppLanguage.text(model.savePDF ? "Command(s) without PDF (app only)" : "Equivalent command(s)")).font(.headline)
+                                    }
                                     Spacer()
                                     Button(AppLanguage.text("Install CLI…"), action: model.installCLI).disabled(model.isRunning)
                                         .accessibilityLabel(AppLanguage.text("Install command-line launcher")).accessibilityIdentifier("install-cli")
                                         .help(AppLanguage.text("Save an extract-chat launcher for this app. Downloads uses macOS privacy permissions. Authorize Documents and other working folders as needed."))
-                                    Button(AppLanguage.text("Copy"), action: model.copyCommands).disabled(model.validation != nil)
+                                    if !model.pdfOnly {
+                                        Button(AppLanguage.text("Copy"), action: model.copyCommands).disabled(model.validation != nil)
+                                    }
                                 }
-                                Text(model.commands)
-                                    .font(.system(.body, design: .monospaced))
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
-                                    .padding(8).background(Color.primary.opacity(0.04)).cornerRadius(6)
+                                if !model.pdfOnly {
+                                    Text(model.commands)
+                                        .font(.system(.body, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+                                        .padding(8).background(Color.primary.opacity(0.04)).cornerRadius(6)
+                                }
                                 if let message = model.cliInstallationMessage {
                                     Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                                 }
@@ -247,6 +275,19 @@ struct ExportView: View {
     private func guidance(_ message: String) -> some View {
         Text(AppLanguage.text(message)).font(.callout).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var documentActions: some View {
+        Toggle(AppLanguage.text("Open HTML in the default browser"), isOn: Binding(get: { model.saveHTML && model.openHTML }, set: { model.openHTML = $0 }))
+            .disabled(!model.saveHTML).accessibilityIdentifier("open-html")
+        Toggle(AppLanguage.text("Open PDF in Preview"), isOn: Binding(get: { model.savePDF && model.openPDF }, set: { model.openPDF = $0 }))
+            .disabled(!model.savePDF).accessibilityIdentifier("open-pdf")
+    }
+
+    @ViewBuilder private var completionActions: some View {
+        Toggle(AppLanguage.text("Show results in Finder"), isOn: $model.revealResults).accessibilityIdentifier("reveal-results")
+        Toggle(AppLanguage.text("Close on successful completion"), isOn: $model.closeOnSuccess)
+            .help(AppLanguage.text("Quit Extract Chat after every file succeeds. Failures and cancellations keep the app open. Remembered when you select Extract."))
     }
 
     private var chunkOptions: some View {

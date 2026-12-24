@@ -28,6 +28,8 @@ struct InputRow: Identifiable {
     var progress: Double? = nil
     var active = false
     var output: URL?
+    var transcripts: [String: String] = [:]
+    var batchIndex: String?
     var error: String?
     var rawError: String?
     var notice: String?
@@ -78,9 +80,15 @@ final class ExportModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var showDetails = false
     @Published var closeOnSuccess = false
+    @Published var openHTML = false
+    @Published var openPDF = false
+    @Published var openBatchIndex = false
+    @Published var revealResults = false
+    var performResultAction: @MainActor (ResultAction) async throws -> Void = { try await $0.perform() }
     @Published var adjustTimeZone = false
     @Published var timeZoneIdentifier = TimeZone.current.identifier
     @Published var turnIndex = false
+    @Published var savePDF = false
     @Published var toolJSON = "readable"
     @Published var referenceStyle = "apa"
     @Published var chunkContent = "conversation"
@@ -105,7 +113,20 @@ final class ExportModel: ObservableObject {
         self.permissions = ConversionPermissions(defaults: defaults)
         restore()
     }
-    var effectiveChunks: Bool { settings.chunks && settings.format != "html" }
+    // Preserve existing format preferences and the separately saved PDF switch.
+    var saveMarkdown: Bool {
+        get { settings.format == "markdown" || settings.format == "both" }
+        set { setFormats(markdown: newValue, html: saveHTML) }
+    }
+    var saveHTML: Bool {
+        get { settings.format == "html" || settings.format == "both" }
+        set { setFormats(markdown: saveMarkdown, html: newValue) }
+    }
+    private func setFormats(markdown: Bool, html: Bool) {
+        settings.format = markdown ? (html ? "both" : "markdown") : (html ? "html" : "none")
+    }
+    var pdfOnly: Bool { savePDF && !saveMarkdown && !saveHTML }
+    var effectiveChunks: Bool { settings.chunks && saveMarkdown }
     func authorizeWorkingFolders() {
         guard !isRunning else { return }
         defer { permissions.release() }
@@ -142,11 +163,16 @@ final class ExportModel: ObservableObject {
     func restore() {
         if let data = defaults.data(forKey: "export-settings-v1"), let saved = try? JSONDecoder().decode(ExportSettings.self, from: data) { settings = saved }
         closeOnSuccess = defaults.bool(forKey: "close-on-success")
+        openHTML = defaults.bool(forKey: "open-html")
+        openPDF = defaults.bool(forKey: "open-pdf")
+        openBatchIndex = defaults.bool(forKey: "open-batch-index")
+        revealResults = defaults.bool(forKey: "reveal-results")
         adjustTimeZone = defaults.bool(forKey: "adjust-time-zone")
         if let saved = defaults.string(forKey: "display-time-zone"), Self.validTimeZone(saved) {
             timeZoneIdentifier = saved
         }
         turnIndex = defaults.bool(forKey: "turn-index")
+        savePDF = defaults.bool(forKey: "save-pdf")
         let savedToolJSON = defaults.string(forKey: "tool-json") ?? "readable"
         toolJSON = Self.toolPayloadModes.contains(savedToolJSON) ? savedToolJSON : "readable"
         referenceStyle = defaults.string(forKey: "reference-style") == "compact" ? "compact" : "apa"
@@ -176,9 +202,14 @@ final class ExportModel: ObservableObject {
         }
         defaults.set(data, forKey: "export-settings-v1")
         defaults.set(closeOnSuccess, forKey: "close-on-success")
+        defaults.set(openHTML, forKey: "open-html")
+        defaults.set(openPDF, forKey: "open-pdf")
+        defaults.set(openBatchIndex, forKey: "open-batch-index")
+        defaults.set(revealResults, forKey: "reveal-results")
         defaults.set(adjustTimeZone, forKey: "adjust-time-zone")
         defaults.set(timeZoneIdentifier, forKey: "display-time-zone")
         defaults.set(turnIndex, forKey: "turn-index")
+        defaults.set(savePDF, forKey: "save-pdf")
         defaults.set(toolJSON, forKey: "tool-json")
         defaults.set(referenceStyle, forKey: "reference-style")
         defaults.set(chunkContent, forKey: "chunk-content")
@@ -287,11 +318,15 @@ final class ExportModel: ObservableObject {
     }
 
     var validation: String? {
+        if !saveMarkdown && !saveHTML && !savePDF { return AppLanguage.text("Select at least one output format.") }
         if files.isEmpty { return AppLanguage.text("Choose at least one conversation file.") }
+        if wantsBatchIndex && destination == nil && Set(files.map({ $0.url.deletingLastPathComponent().standardizedFileURL })).count > 1 {
+            return AppLanguage.text("Choose one destination folder for the results index, or turn off the index.")
+        }
         if !Self.toolPayloadModes.contains(toolJSON) { return AppLanguage.text("Choose a valid Tool JSON display mode.") }
         if adjustTimeZone && !Self.validTimeZone(timeZoneIdentifier) { return AppLanguage.text("Choose an IANA time zone such as America/Chicago, UTC, or an offset such as UTC+05:30.") }
         if destinationNeedsSelection { return AppLanguage.text("The saved destination is unavailable. Use Choose Folder to select it again, or Clear to explicitly save beside each input.") }
-        if settings.useCSS && settings.format != "markdown" && css == nil { return AppLanguage.text("Choose a CSS file or disable custom styling.") }
+        if settings.useCSS && saveHTML && css == nil { return AppLanguage.text("Choose a CSS file or disable custom styling.") }
         if effectiveChunks {
             guard let bytes = Int(settings.maxBytes), (1...524288).contains(bytes) else { return AppLanguage.text("Maximum chunk bytes must be between 1 and 524288.") }
             for (label, value) in [("Line limit", settings.maxLines), ("Token limit", settings.maxTokens)] {
@@ -320,7 +355,7 @@ final class ExportModel: ObservableObject {
     }
 
     func arguments(source: URL, output: URL) -> [String] {
-        var args = ["--format", settings.format, "--output-dir", output.path]
+        var args = ["--format", pdfOnly ? "pdf" : settings.format, "--output-dir", output.path]
         if adjustTimeZone { args += ["--timezone", timeZoneIdentifier] }
         if turnIndex { args.append("--turn-index") }
         args += ["--tool-json", toolJSON]
@@ -330,7 +365,7 @@ final class ExportModel: ObservableObject {
         if settings.overwrite { args.append("--force") }
         if settings.verbose { args.append("--verbose") }
         args += ["--schema-warning-detail", settings.schemaDetail]
-        if settings.useCSS && settings.format != "markdown", let css { args += ["--css-file", css.path] }
+        if settings.useCSS && saveHTML, let css { args += ["--css-file", css.path] }
         if effectiveChunks {
             args += ["--chunk", "--chunk-strategy", settings.strategy, "--chunk-max-bytes", settings.maxBytes, "--chunk-upload-batch-size", settings.uploadBatch]
             if chunkContent == "transcript" {
@@ -353,6 +388,7 @@ final class ExportModel: ObservableObject {
         return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
     var commands: String {
+        if pdfOnly { return AppLanguage.text("PDF export is available in the Mac app only.") }
         guard validation == nil else { return AppLanguage.text("Select files and valid options to preview the equivalent commands.") }
         let first = files[0].url
         var args = arguments(source: first, output: destination ?? first.deletingLastPathComponent())
@@ -366,9 +402,14 @@ final class ExportModel: ObservableObject {
         guard !isRunning else { return }
         settings = ExportSettings()
         closeOnSuccess = false
+        openHTML = false
+        openPDF = false
+        openBatchIndex = false
+        revealResults = false
         adjustTimeZone = false
         timeZoneIdentifier = TimeZone.current.identifier
         turnIndex = false
+        savePDF = false
         toolJSON = "readable"
         referenceStyle = "apa"
         chunkContent = "conversation"
@@ -402,6 +443,7 @@ final class ExportModel: ObservableObject {
     var completedCount: Int { files.filter { $0.status == "Completed" }.count }
     var finishedCount: Int { files.filter { ["Completed", "Failed", "Cancelled"].contains($0.status) }.count }
     var resultURLs: [URL] { files.compactMap(\.output) }
+    var wantsBatchIndex: Bool { files.count > 1 && openBatchIndex }
     var failureDetails: String {
         var sections = files.compactMap { row in (row.rawError ?? row.error ?? row.notice).map { "\(row.url.path):\n\($0)" } }
         if !diagnostics.isEmpty { sections.append(AppLanguage.text("Engine diagnostics:") + "\n" + diagnostics) }
@@ -424,13 +466,15 @@ final class ExportModel: ObservableObject {
             files[index].progress = nil
             files[index].active = false
             files[index].output = nil
+            files[index].transcripts = [:]
+            files[index].batchIndex = nil
             files[index].error = nil
             files[index].rawError = nil
             files[index].notice = nil
         }
         inputIndices = Dictionary(uniqueKeysWithValues: files.enumerated().map { ($0.element.url.resolvingSymlinksInPath().standardizedFileURL.path, $0.offset) })
         do {
-            try permissions.prepare(sources: files.map(\.url), destination: destination, css: settings.useCSS && settings.format != "markdown" ? css : nil)
+            try permissions.prepare(sources: files.map(\.url), destination: destination, css: settings.useCSS && saveHTML ? css : nil)
             guard saveSettings() else { finishSetupFailure(); return }
             let first = files[0].url
             var args = arguments(source: first, output: destination ?? first.deletingLastPathComponent())
@@ -438,9 +482,11 @@ final class ExportModel: ObservableObject {
             if destination == nil, let index = args.firstIndex(of: "--output-dir") { args.removeSubrange(index...index + 1) }
             args += ["--managed-output", "--progress-json", "--"] + files.map { $0.url.path }
             status = AppLanguage.text("Starting extraction…")
-            try runner.start(arguments: args, events: { [weak self] events in
+            try runner.start(arguments: args, savePDF: savePDF, batchIndex: wantsBatchIndex, events: { [weak self] events in
                 events.forEach { self?.apply($0) }
-            }, completion: { [weak self] code, diagnostic in self?.finish(code: code, diagnostic: diagnostic) })
+            }, completion: { [weak self] code, diagnostic in
+                Task { await self?.finish(code: code, diagnostic: diagnostic) }
+            })
         } catch {
             let nativeError = error as NSError
             if let raw = nativeError.userInfo["ExtractChatRawDiagnostic"] as? String { diagnostics = raw }
@@ -476,7 +522,7 @@ final class ExportModel: ObservableObject {
             files[index].active = true
         case "progress":
             let names = ["reading": "Reading", "extracting": "Extracting ZIP", "processing": "Processing messages", "rendering": "Rendering", "chunking": "Writing chunks", "copying-artifacts": "Copying artifacts", "copying-source": "Saving source JSON", "finishing": "Finishing"]
-            let stage = names[event.stage ?? ""] ?? "Processing"
+            let stage = event.stage == "pdf" ? "Saving PDF" : names[event.stage ?? ""] ?? "Processing"
             files[index].status = stage
             if let done = event.completed, let total = event.total, total > 0 {
                 files[index].progress = min(1, max(0, Double(done) / Double(total)))
@@ -496,22 +542,23 @@ final class ExportModel: ObservableObject {
             if event.notices?.contains("no_continuity_turns") == true {
                 files[index].notice = AppLanguage.text("No visible conversation turns; the transcript was saved without continuity chunks.")
             }
-            if event.status == "completed", let output = event.output { files[index].output = URL(fileURLWithPath: output) }
+            if event.status == "completed", let output = event.output {
+                files[index].output = URL(fileURLWithPath: output)
+                files[index].transcripts = event.transcripts ?? [:]
+                files[index].batchIndex = event.batch_index
+            }
         default: break
         }
     }
 
-    private func finish(code: Int32, diagnostic: String) {
+    private func finish(code: Int32, diagnostic: String) async {
         diagnostics = diagnostic
-        permissions.release()
-        let cancelled = runner.cancellationRequested || code == 130
+        let cancelled = isCancelling || runner.cancellationRequested || code == 130
         for index in files.indices where !["Completed", "Failed", "Cancelled"].contains(files[index].status) {
             files[index].status = cancelled ? "Cancelled" : "Failed"
             files[index].active = false
             files[index].error = cancelled ? nil : AppLanguage.format("The engine stopped without reporting a result (exit %d). See Details.", code)
         }
-        isRunning = false
-        isCancelling = false
         let failed = files.filter { $0.status == "Failed" }.count
         let stopped = files.filter { $0.status == "Cancelled" }.count
         status = AppLanguage.format("Completed: %1$lld · Failed: %2$lld · Cancelled: %3$lld", completedCount, failed, stopped)
@@ -526,13 +573,23 @@ final class ExportModel: ObservableObject {
             showFailure(status + "\n" + String(message.suffix(3000)))
         } else if code != 0 && !cancelled {
             showFailure(status + "\n" + AppLanguage.format("The engine exited with status %d. See Details.", code))
+        } else if code == 0 && !cancelled && !files.isEmpty && completedCount == files.count {
+            do {
+                for action in try resultActions() where !isCancelling {
+                    try await performResultAction(action)
+                }
+            } catch {
+                showFailure(AppLanguage.format("Export succeeded, but a result could not be opened: %@", error.localizedDescription))
+            }
         }
+        let shouldClose = closeOnSuccess && code == 0 && !cancelled && !isCancelling && errorMessage == nil
+            && !files.isEmpty && completedCount == files.count && files.allSatisfy { $0.notice == nil }
+        permissions.release()
+        isRunning = false
+        isCancelling = false
         batchFinished = true
         conversionDidFinish?()
-        if closeOnSuccess && code == 0 && !cancelled && errorMessage == nil && !files.isEmpty
-            && completedCount == files.count && files.allSatisfy({ $0.notice == nil }) {
-            closeAfterSuccessfulExport?()
-        }
+        if shouldClose { closeAfterSuccessfulExport?() }
     }
 
     private func showFailure(_ message: String) {
@@ -560,5 +617,57 @@ final class ExportModel: ObservableObject {
     func cancel() {
         if isRunning { cancelExport(); return }
         dismissConfiguration?()
+    }
+}
+
+enum ResultAction: Equatable {
+    case browser(URL), preview(URL), finder([URL])
+
+    @MainActor func perform() async throws {
+        let workspace = NSWorkspace.shared
+        let file: URL
+        let application: URL?
+        switch self {
+        case .finder(let folders):
+            workspace.activateFileViewerSelecting(folders)
+            return
+        case .browser(let url):
+            file = url
+            // Resolve the HTTPS handler locally; never visit the lookup URL.
+            application = workspace.urlForApplication(toOpen: URL(string: "https://example.invalid/")!)
+        case .preview(let url):
+            file = url
+            application = workspace.urlForApplication(withBundleIdentifier: "com.apple.Preview")
+        }
+        guard let application else { throw CocoaError(.fileNoSuchFile) }
+        _ = try await workspace.open([file], withApplicationAt: application, configuration: .init())
+    }
+}
+
+extension ExportModel {
+    func resultActions() throws -> [ResultAction] {
+        guard let first = files.first, let folder = first.output else { return [] }
+        func document(_ name: String?, in root: URL, extension ext: String) throws -> URL {
+            guard let name, !name.contains("/"), (name as NSString).pathExtension == ext else {
+                throw CocoaError(.fileReadInvalidFileName)
+            }
+            let url = root.appendingPathComponent(name)
+            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard info.isRegularFile == true, info.isSymbolicLink != true else { throw CocoaError(.fileReadUnsupportedScheme) }
+            return url
+        }
+        var actions: [ResultAction] = []
+        if wantsBatchIndex {
+            actions.append(.browser(try document(first.batchIndex, in: folder.deletingLastPathComponent(), extension: "html")))
+        } else if files.count == 1 {
+            if saveHTML && openHTML {
+                actions.append(.browser(try document(first.transcripts["html"], in: folder, extension: "html")))
+            }
+            if savePDF && openPDF {
+                actions.append(.preview(try document(first.transcripts["pdf"], in: folder, extension: "pdf")))
+            }
+        }
+        if revealResults { actions.append(.finder(resultURLs)) }
+        return actions
     }
 }

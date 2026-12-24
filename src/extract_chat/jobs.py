@@ -19,6 +19,7 @@ from extract_chat.cli import convert_file
 from extract_chat.progress import report, reporting
 from extract_chat.display_time import resolve_timezone
 from extract_chat.formatters.activity_details import TOOL_JSON_MODES
+from extract_chat.formatters.batch_index import BatchIndex, reserve_index
 from extract_chat.i18n import UserFacingError, display_exception, tr
 
 RESULT_MARKER = ".extract-chat-result.json"
@@ -50,13 +51,13 @@ class ConversionOptions:
             raise ValueError("Tool JSON display must be readable, pretty, raw, or none.")
         if self.reference_style not in {"apa", "compact"}:
             raise ValueError("Reference style must be apa or compact.")
-        if self.format not in {"markdown", "html", "both"}:
+        if self.format not in {"markdown", "html", "both", "pdf"}:
             raise ValueError("Queued conversions support markdown, html, or both; use single-file mode for Jekyll.")
         if self.chunk_options:
             self.chunk_options.validate()
-            if self.format == "html":
+            if self.format not in {"markdown", "both"}:
                 raise ValueError("Continuity chunks require Markdown or both output formats.")
-        if self.css_file and self.format != "markdown" and not Path(self.css_file).expanduser().is_file():
+        if self.css_file and self.format in {"html", "both"} and not Path(self.css_file).expanduser().is_file():
             raise ValueError(f"CSS file not found: {self.css_file}")
         if self.output_dir and self.output_dir.exists() and not self.output_dir.is_dir():
             raise ValueError(f"Output root is not a directory: {self.output_dir}")
@@ -64,7 +65,7 @@ class ConversionOptions:
     def arguments(self, destination: Path) -> argparse.Namespace:
         return argparse.Namespace(
             output=None, output_dir=str(destination), artifact_dir=None, flat_output=True,
-            format=self.format, force=False, css_file=str(Path(self.css_file).expanduser().resolve()) if self.css_file and self.format != "markdown" else None,
+            format=self.format, force=False, css_file=str(Path(self.css_file).expanduser().resolve()) if self.css_file and self.format in {"html", "both"} else None,
             emit_tsv=self.emit_tsv, media_index=self.media_index, verbose=self.verbose,
             timezone=self.timezone, turn_index=self.turn_index,
             tool_json=self.tool_json,
@@ -164,8 +165,21 @@ def plan_destinations(sources: list[Path], options: ConversionOptions) -> list[P
     return destinations
 
 
-def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[dict[str, Any]], None] | None = None) -> list[dict[str, Any]]:
+def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[dict[str, Any]], None] | None = None,
+             *, pdf_writer: Callable[[Path], None] | None = None, index_title: str | None = None) -> list[dict[str, Any]]:
+    if options.format == "pdf" and pdf_writer is None:
+        raise ValueError("PDF export requires the Mac app.")
     destinations = plan_destinations(sources, options)
+    with reserve_index(destinations, index_title) as batch:
+        records = _convert_jobs(sources, destinations, options, sink, pdf_writer, batch)
+    if sink:
+        sink({"protocol_version": 1, "event": "summary", "results": records})
+    return records
+
+
+def _convert_jobs(sources: list[Path], destinations: list[Path], options: ConversionOptions,
+                  sink: Callable[[dict[str, Any]], None] | None, pdf_writer: Callable[[Path], None] | None,
+                  batch: BatchIndex | None) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for index, (source, destination) in enumerate(zip(sources, destinations)):
         localized_failure = None
@@ -185,11 +199,34 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
                         input_json = extracted.json_path
                     else:
                         input_json = source
-                    results = convert_file(str(input_json), options.arguments(staged), options.chunk_options)
+                    arguments = options.arguments(staged)
+                    if options.format == "pdf":
+                        arguments.format = "html"  # Temporary input for the native PDF renderer.
+                    elif pdf_writer and options.format == "markdown":
+                        arguments.format = "both"
+                    results = convert_file(str(input_json), arguments, options.chunk_options)
                     failures = [item for item in results if item.status == "failed"]
                     if failures:
                         localized_failure = "; ".join(item.localized_failure_message or item.failure_message or tr("Conversion failed") for item in failures)
                         raise ValueError("; ".join(item.failure_message or "Conversion failed" for item in failures))
+                    transcripts = {item.format_name: item.output_path.name for item in results if item.output_path}
+                    if pdf_writer:
+                        html = next(item.output_path for item in results if item.format_name == "html")
+                        if not html or html.parent != staged or not html.is_file() or html.is_symlink():
+                            raise ValueError("Missing staged HTML for PDF export.")
+                        pdf = html.with_suffix(".pdf")
+                        if pdf.exists() or pdf.is_symlink():
+                            raise FileExistsError(pdf)
+                        report("pdf")
+                        pdf_writer(html)
+                        if pdf.is_symlink() or not pdf.is_file() or not pdf.stat().st_size:
+                            raise ValueError("The PDF export did not produce a file.")
+                        transcripts["pdf"] = pdf.name
+                        if options.format in {"markdown", "pdf"}:
+                            html.unlink()
+                            del transcripts["html"]
+                    if batch and "html" in transcripts:
+                        batch.add_backlink(staged / transcripts["html"])
                     report("copying-source")
                     source_copy = staged / input_json.name
                     if source_copy.exists() or input_json.name == RESULT_MARKER:
@@ -211,6 +248,10 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
                             (holder / "previous").rename(destination)
                         raise
             record = {"event": "finished", "status": "completed", "output": str(destination), "warnings": sum(item.warning_count for item in results)}
+            record["transcripts"] = transcripts
+            if batch:
+                batch.add(destination, results[0].title or "", transcripts)
+                record["batch_index"] = batch.path.name
             if any("no_continuity_turns" in (item.warning_codes or []) for item in results):
                 record["notices"] = ["no_continuity_turns"]
         except KeyboardInterrupt:
@@ -227,6 +268,4 @@ def run_jobs(sources: list[Path], options: ConversionOptions, sink: Callable[[di
                 record["localized_error"] = display
         records.append({**record, "input": str(source)})
         emit(record)
-    if sink:
-        sink({"protocol_version": 1, "event": "summary", "results": records})
     return records

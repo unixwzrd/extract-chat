@@ -32,6 +32,9 @@ def test_language_overrides_and_fallbacks() -> None:
     assert resolve_language({"EXTRACT_CHAT_LANGUAGE": "ja", "LC_ALL": "de_DE.UTF-8"}) == "ja"
     assert resolve_language({"LC_MESSAGES": "fr_CA.UTF-8", "LANG": "es_MX.UTF-8"}) == "fr"
     assert resolve_language({"LANG": "zh_CN.UTF-8"}) == "zh-Hans"
+    assert resolve_language({"LANG": "it_IT.UTF-8"}) == "it"
+    assert resolve_language({"LANG": "pt_BR.UTF-8"}) == "pt"
+    assert resolve_language({"EXTRACT_CHAT_LANGUAGE": "pt-PT"}) == "pt"
     assert resolve_language({"LANG": "zh_TW.UTF-8"}) == "en"
     assert resolve_language({"LC_ALL": "C.UTF-8"}) == "en"
     assert resolve_language({"EXTRACT_CHAT_LANGUAGE": "../../de"}) == "en"
@@ -66,7 +69,8 @@ def test_catalogs_match_compiled_gettext_and_preserve_placeholders() -> None:
 
 
 @pytest.mark.parametrize(("lang", "usage"), [("en", "usage:"), ("es", "uso:"), ("fr", "utilisation :"),
-                                            ("de", "Aufruf:"), ("ja", "使用法："), ("zh-Hans", "用法：")])
+                                            ("de", "Aufruf:"), ("it", "uso:"), ("pt", "uso:"),
+                                            ("ja", "使用法："), ("zh-Hans", "用法：")])
 def test_cli_help_language_does_not_translate_options(monkeypatch, lang: str, usage: str) -> None:
     monkeypatch.setenv("EXTRACT_CHAT_LANGUAGE", lang)
     help_text = cli.build_parser().format_help()
@@ -119,6 +123,8 @@ def test_language_does_not_change_any_exported_bytes(tmp_path: Path, monkeypatch
     ("es", "turno", "turnos", "Ir al contenido", "Gráfico"),
     ("fr", "tour", "tours", "Aller au contenu", "Graphique"),
     ("de", "Beitrag", "Beiträge", "Zum Inhalt springen", "Diagramm"),
+    ("it", "turno", "turni", "Vai al contenuto", "Grafico"),
+    ("pt", "turno", "turnos", "Ir para o conteúdo", "Gráfico"),
     ("ja", "ターン", "ターン", "コンテンツへ移動", "グラフ"),
     ("zh-Hans", "轮对话", "轮对话", "跳转到内容", "图表"),
 ])
